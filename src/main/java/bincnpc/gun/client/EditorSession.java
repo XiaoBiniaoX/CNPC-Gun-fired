@@ -18,6 +18,7 @@ public final class EditorSession {
     private int requestId, waitingTicks, idleTicks, heartbeatTicks;
     private Consumer<GunNetwork.Response> callback;
     private GunNetwork.Operation waitingOperation;
+    private final Map<String, Boolean> capabilityCache = new HashMap<>();
     public GunNetwork.Operation completedOperation;
     public EditorSession(UUID npcId) { this.npcId = npcId; }
     public boolean ready() { return snapshot != null && snapshot.has("values") && snapshot.get("values").isJsonObject(); }
@@ -41,7 +42,8 @@ public final class EditorSession {
         try { data = SafeJson.persistedObject(packet.json()); }
         catch (IllegalArgumentException invalid) { callback = null; status = "cnpcgun.error.invalid_argument"; return true; }
         if (data.has("values") && data.get("values").isJsonObject()) {
-            snapshot = data; token = packet.token() == null ? GunNetwork.NO_TOKEN : packet.token(); revision = packet.revision();
+            snapshot = data; capabilityCache.clear();
+            token = packet.token() == null ? GunNetwork.NO_TOKEN : packet.token(); revision = packet.revision();
             slots = bincnpc.gun.common.network.Equipment.empty();
             if (packet.slots() != null) for (int i = 0; i < Math.min(slots.length, packet.slots().length); i++)
                 if (packet.slots()[i] != null) slots[i] = packet.slots()[i].copy();
@@ -66,7 +68,7 @@ public final class EditorSession {
     public void close() {
         if (!token.equals(GunNetwork.NO_TOKEN) && net.minecraft.client.Minecraft.getMinecraft().getConnection() != null)
             GunNetwork.CHANNEL.sendToServer(new GunNetwork.Request(npcId, token, revision, ++requestId, GunNetwork.Operation.CLOSE, "{}"));
-        snapshot = new JsonObject(); slots = bincnpc.gun.common.network.Equipment.empty();
+        snapshot = new JsonObject(); capabilityCache.clear(); slots = bincnpc.gun.common.network.Equipment.empty();
         callback = null; pending = false; token = GunNetwork.NO_TOKEN;
     }
     public JsonObject values() { return ready() ? snapshot.getAsJsonObject("values") : new JsonObject(); }
@@ -90,12 +92,12 @@ public final class EditorSession {
     }
     public boolean has(String capability) {
         if (!ready() || capability == null) return false;
-        for (JsonElement item : array("editableWeapons")) {
-            if (!item.isJsonObject()) continue;
-            JsonObject weapon = item.getAsJsonObject();
-            if (capability(weapon, capability)) return true;
-        }
-        return capability(SafeJson.objectField(snapshot, "capabilities"), capability);
+        return capabilityCache.computeIfAbsent(capability, key -> {
+            for (JsonElement item : array("editableWeapons")) {
+                if (item.isJsonObject() && capability(item.getAsJsonObject(), key)) return true;
+            }
+            return capability(SafeJson.objectField(snapshot, "capabilities"), key);
+        });
     }
     private static boolean capability(JsonObject weapon, String key) {
         try {

@@ -919,7 +919,7 @@ key = ""; break;
         super.render(g, dialogs.isEmpty() ? mouseX : -10000, dialogs.isEmpty() ? mouseY : -10000, partialTick);
         if (extensionScreen != null) {
             Box area = body(); boolean hovered = dialogs.isEmpty() && !busy() && area.contains(mouseX, mouseY);
-            g.flush(); g.enableScissor(area.x(), area.y(), area.right(), area.bottom());
+            g.flush(); g.enableScissor(area.x(), area.y(), area.right(), area.bottom()); g.clearDepth();
             g.pose().pushPose(); g.pose().translate(area.x(), area.y(), 0);
             WorkspaceGraphics workspace = new WorkspaceGraphics(g, area);
             tooltipTarget = extensionScreen;
@@ -940,7 +940,7 @@ key = ""; break;
         } else {
             List<Screen> layers = new ArrayList<>(dialogs); Collections.reverse(layers);
             for (int i = 0; i < layers.size(); i++) {
-                g.flush(); g.pose().pushPose();
+                g.flush(); g.clearDepth(); g.pose().pushPose();
                 tooltipTarget = layers.get(i);
                 tooltipTarget.renderWithTooltip(new GuiGraphics(tooltipTarget), i == layers.size() - 1 ? mouseX : -10000, i == layers.size() - 1 ? mouseY : -10000, partialTick);
                 tooltipTarget = null;

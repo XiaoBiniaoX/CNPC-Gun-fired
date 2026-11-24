@@ -101,9 +101,13 @@ public final class GuiCompat {
         }
         private void beginFrame() {
             GL11.glDisable(GL11.GL_SCISSOR_TEST);
+            clearDepth();
+            prepare2D();
+        }
+        /** Once per UI layer, not once per icon. Native item models still use depth testing. */
+        public void clearDepth() {
             GlStateManager.depthMask(true);
             GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
-            prepare2D();
         }
         private void endFrame() {
             scissors.clear(); applyScissor(); prepare2D();
@@ -127,7 +131,6 @@ public final class GuiCompat {
             try {
                 prepare2D();
                 GlStateManager.depthMask(true);
-                GlStateManager.clear(GL11.GL_DEPTH_BUFFER_BIT);
                 GlStateManager.enableDepth();
                 RenderHelper.enableGUIStandardItemLighting();
                 renderer.zLevel = 0;
