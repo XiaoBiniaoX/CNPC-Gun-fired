@@ -65,8 +65,9 @@ public final class CombatContext {
     private net.minecraft.world.phys.Vec3 aimPoint() {
         if (aimPoint != null) return aimPoint;
         aimPoint = target.getEyePosition();
+        // aiStep may face a newly equipped weapon before refresh updates runtime.adapter.
         if (config.bool("gun.predictiveAim") && CombatService.serverThread(npc) && validTarget()
-                && runtime.adapter instanceof bincnpc.gun.gun.adapter.GunAdapter gun) {
+                && bincnpc.gun.common.adapter.AdapterRegistry.find(weapon) instanceof bincnpc.gun.gun.adapter.GunAdapter gun) {
             double speed = bincnpc.gun.common.adapter.AdapterRegistry.query(gun, () -> gun.projectileSpeed(this), 0.0);
             double time = runtime.prediction.time(target.getUUID(), now, aimPoint.x - npc.getX(), aimPoint.y - npc.getEyeY(), aimPoint.z - npc.getZ(), speed);
             aimPoint = aimPoint.add(runtime.prediction.vx() * time, runtime.prediction.vy() * time, runtime.prediction.vz() * time);

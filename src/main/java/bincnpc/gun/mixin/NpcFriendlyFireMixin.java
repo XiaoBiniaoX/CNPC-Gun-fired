@@ -9,7 +9,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** CNPC establishes retaliation before LivingAttackEvent, so reject protected hits at its entry. */
+/** CNPC establishes retaliation before LivingIncomingDamageEvent, so reject protected hits at its entry. */
 @Mixin(value = EntityNPCInterface.class, remap = false)
 public abstract class NpcFriendlyFireMixin {
     @Inject(method = {"m_6469_(Lnet/minecraft/world/damagesource/DamageSource;F)Z", "hurt(Lnet/minecraft/world/damagesource/DamageSource;F)Z"},

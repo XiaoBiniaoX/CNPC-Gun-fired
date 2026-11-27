@@ -8,7 +8,7 @@ public interface WeaponAdapter {
     String domain();
     boolean matches(ItemStack stack);
     default String weaponId(ItemStack stack) {
-        return id() + ":" + net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem());
+        return id() + ":" + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
     }
     default void onEquip(CombatContext context) {}
     default void tick(CombatContext context) {}

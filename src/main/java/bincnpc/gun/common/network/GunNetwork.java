@@ -15,56 +15,62 @@ import bincnpc.gun.slashblade.strategy.Presets;
 import com.google.gson.*;
 import java.util.*;
 import java.util.concurrent.*;
-import java.util.function.Supplier;
-import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.api.distmarker.Dist;
-import net.minecraftforge.fml.DistExecutor;
-import net.minecraftforge.network.*;
-import net.minecraftforge.network.simple.SimpleChannel;
+import net.neoforged.neoforge.network.*;
+import net.neoforged.neoforge.network.event.RegisterPayloadHandlersEvent;
 import noppes.npcs.*;
 import noppes.npcs.entity.EntityNPCInterface;
 
 public final class GunNetwork {
     public static final UUID NO_TOKEN = new UUID(0, 0);
     public static final int MAX_SNAPSHOT = 524288;
-    public static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
-        new ResourceLocation(CNPCGun.MOD_ID, "editor"), () -> "4", "4"::equals, "4"::equals);
     public enum Operation { OPEN, CLOSE, REFRESH, SET, BATCH, ACTION_CONFIG, GRAPH, FETCH_GRAPH, DELETE_GRAPH,
         SELECT_GRAPH, SWITCH, EXCHANGE, SUPPLY, RELOAD, PRESET, COPY, SAVE_PRESET, START, STOP, EXECUTE_ACTION, FIRE, COMMAND,
         PRIMARY_WEAPON, EQUIP_CREATIVE, SAVE_ITEM_PRESET, EQUIP_ITEM_PRESET, DELETE_ITEM_PRESET, DELETE_PRESET, HEARTBEAT, UNEQUIP }
-    public record Request(UUID npcId, UUID token, long revision, int requestId, Operation operation, String json) {
-        public static Request decode(FriendlyByteBuf buf) {
+    public record Request(UUID npcId, UUID token, long revision, int requestId, Operation operation, String json) implements CustomPacketPayload {
+        public static final Type<Request> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(CNPCGun.MOD_ID, "editor_request"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Request> CODEC = StreamCodec.ofMember(Request::encode, Request::decode);
+        @Override public Type<Request> type() { return TYPE; }
+        public static Request decode(RegistryFriendlyByteBuf buf) {
             return new Request(buf.readUUID(), buf.readUUID(), buf.readLong(), buf.readVarInt(), buf.readEnum(Operation.class), buf.readUtf(SafeJson.MAX_BYTES));
         }
-        public void encode(FriendlyByteBuf buf) {
+        public void encode(RegistryFriendlyByteBuf buf) {
             buf.writeUUID(npcId); buf.writeUUID(token); buf.writeLong(revision); buf.writeVarInt(requestId);
             buf.writeEnum(operation); buf.writeUtf(json, SafeJson.MAX_BYTES);
         }
     }
-    public record Response(UUID npcId, UUID token, long revision, int requestId, String code, String message, String json, ItemStack[] slots) {
-        public static Response decode(FriendlyByteBuf buf) {
+    public record Response(UUID npcId, UUID token, long revision, int requestId, String code, String message, String json, ItemStack[] slots) implements CustomPacketPayload {
+        public static final Type<Response> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(CNPCGun.MOD_ID, "editor_response"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Response> CODEC = StreamCodec.ofMember(Response::encode, Response::decode);
+        @Override public Type<Response> type() { return TYPE; }
+        public static Response decode(RegistryFriendlyByteBuf buf) {
             UUID npc = buf.readUUID(), token = buf.readUUID(); long revision = buf.readLong(); int request = buf.readVarInt();
             String code = buf.readUtf(64), message = buf.readUtf(512), json = buf.readUtf(MAX_SNAPSHOT);
-            ItemStack[] slots = new ItemStack[Equipment.SIZE]; for (int i = 0; i < Equipment.SIZE; i++) slots[i] = buf.readItem();
+            ItemStack[] slots = new ItemStack[Equipment.SIZE]; for (int i = 0; i < Equipment.SIZE; i++) slots[i] = ItemStack.OPTIONAL_STREAM_CODEC.decode(buf);
             return new Response(npc, token, revision, request, code, message, json, slots);
         }
-        public void encode(FriendlyByteBuf buf) {
+        public void encode(RegistryFriendlyByteBuf buf) {
             buf.writeUUID(npcId); buf.writeUUID(token); buf.writeLong(revision); buf.writeVarInt(requestId);
             buf.writeUtf(code, 64); buf.writeUtf(message, 512); buf.writeUtf(json, MAX_SNAPSHOT);
-            for (ItemStack slot : slots) buf.writeItem(slot);
+            for (ItemStack slot : slots) ItemStack.OPTIONAL_STREAM_CODEC.encode(buf, slot);
         }
     }
-    public record Animation(int entityId, UUID npcId, String domain, String pose, String actionId, int duration, boolean aiming) {
-        public static Animation decode(FriendlyByteBuf buf) {
+    public record Animation(int entityId, UUID npcId, String domain, String pose, String actionId, int duration, boolean aiming) implements CustomPacketPayload {
+        public static final Type<Animation> TYPE = new Type<>(ResourceLocation.fromNamespaceAndPath(CNPCGun.MOD_ID, "animation"));
+        public static final StreamCodec<RegistryFriendlyByteBuf, Animation> CODEC = StreamCodec.ofMember(Animation::encode, Animation::decode);
+        @Override public Type<Animation> type() { return TYPE; }
+        public static Animation decode(RegistryFriendlyByteBuf buf) {
             return new Animation(buf.readVarInt(), buf.readUUID(), buf.readUtf(24), buf.readUtf(32), buf.readUtf(192), buf.readVarInt(), buf.readBoolean());
         }
-        public void encode(FriendlyByteBuf buf) {
+        public void encode(RegistryFriendlyByteBuf buf) {
             buf.writeVarInt(entityId); buf.writeUUID(npcId); buf.writeUtf(domain, 24); buf.writeUtf(pose, 32);
             buf.writeUtf(actionId, 192); buf.writeVarInt(duration); buf.writeBoolean(aiming);
         }
@@ -81,18 +87,11 @@ public final class GunNetwork {
     private static final Map<UUID, Rate> RATES = new HashMap<>();
     private static ThreadPoolExecutor worker;
     private GunNetwork() {}
-    public static void init() {
-        CHANNEL.registerMessage(0, Request.class, Request::encode, Request::decode, GunNetwork::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        CHANNEL.registerMessage(1, Response.class, Response::encode, Response::decode, (packet, supplier) -> {
-            NetworkEvent.Context context = supplier.get();
-            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> bincnpc.gun.client.ClientPackets.receive(packet)));
-            context.setPacketHandled(true);
-        }, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        CHANNEL.registerMessage(2, Animation.class, Animation::encode, Animation::decode, (packet, supplier) -> {
-            NetworkEvent.Context context = supplier.get();
-            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT, () -> () -> bincnpc.gun.client.animation.NpcAnimations.receive(packet)));
-            context.setPacketHandled(true);
-        }, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+    public static void register(RegisterPayloadHandlersEvent event) {
+        var registrar = event.registrar("5");
+        registrar.playToServer(Request.TYPE, Request.CODEC, (packet, context) -> accept((ServerPlayer)context.player(), packet));
+        registrar.playToClient(Response.TYPE, Response.CODEC, (packet, context) -> bincnpc.gun.client.ClientPackets.receive(packet));
+        registrar.playToClient(Animation.TYPE, Animation.CODEC, (packet, context) -> bincnpc.gun.client.animation.NpcAnimations.receive(packet));
     }
     public static void startWorker() {
         stopWorker();
@@ -116,11 +115,6 @@ public final class GunNetwork {
             .mapToLong(session -> session.expires).max().orElse(0);
         if (remaining > level.getGameTime()) CombatService.data(npc).runtime.editorUntil = remaining;
         else CombatService.endEditing(new CombatContext(npc));
-    }
-    private static void handle(Request request, Supplier<NetworkEvent.Context> supplier) {
-        NetworkEvent.Context context = supplier.get(); ServerPlayer player = context.getSender();
-        if (player != null) context.enqueueWork(() -> accept(player, request));
-        context.setPacketHandled(true);
     }
     private static EntityNPCInterface editing(ServerPlayer player, Request request, Session session) {
         EntityNPCInterface npc;
@@ -322,13 +316,13 @@ public final class GunNetwork {
         String json = SafeJson.GSON.toJson(state);
         if (json.length() > MAX_SNAPSHOT) { denied(player, new Request(session.npcId, session.token, ctx.config.revision, request, Operation.REFRESH, "{}"), "INTERNAL_ERROR"); return; }
         ItemStack[] slots = new ItemStack[Equipment.SIZE]; for (int i = 0; i < Equipment.SIZE; i++) slots[i] = Equipment.get(ctx, i).copy();
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Response(session.npcId, session.token, ctx.config.revision,
+        PacketDistributor.sendToPlayer(player, new Response(session.npcId, session.token, ctx.config.revision,
             request, result.code, result.message.length() > 512 ? result.message.substring(0, 512) : result.message, json, slots));
         ctx.npc.updateClient = true;
     }
     private static void denied(ServerPlayer player, Request request, String code) {
         ItemStack[] empty = Equipment.empty();
-        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new Response(request.npcId, request.token, request.revision, request.requestId,
+        PacketDistributor.sendToPlayer(player, new Response(request.npcId, request.token, request.revision, request.requestId,
             code, "cnpcgun.error." + code.toLowerCase(Locale.ROOT), "{}", empty));
     }
     public static void animation(CombatContext ctx, String pose, int duration) {
@@ -340,7 +334,7 @@ public final class GunNetwork {
         if (ctx.runtime.domain.equals("GUN") && (pose.equals("FIRE") || pose.equals("MELEE")))
             ctx.runtime.gunAnimationUntil = Math.max(ctx.runtime.gunAnimationUntil, ctx.now + ticks);
         if (ctx.config.bool("combat.disablePlayerAnimation")) pose = "STATE_DISABLED";
-        CHANNEL.send(PacketDistributor.TRACKING_ENTITY.with(() -> ctx.npc), new Animation(ctx.npc.getId(), ctx.npc.getUUID(),
+        PacketDistributor.sendToPlayersTrackingEntity(ctx.npc, new Animation(ctx.npc.getId(), ctx.npc.getUUID(),
             ctx.runtime.domain, pose, actionId, ticks, ctx.runtime.aiming));
     }
     public static String statePose(CombatContext ctx) {

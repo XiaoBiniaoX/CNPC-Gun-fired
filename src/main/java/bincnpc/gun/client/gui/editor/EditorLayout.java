@@ -14,6 +14,11 @@ public final class EditorLayout {
     }
     public final int width, height;
     public final Box header, sidebar, workspace, footer, body;
+    /** Vanilla auto scale targets 320x240, which leaves too little space for this editor. */
+    public static int guiScale(int pixelWidth, int pixelHeight, int preferred) {
+        while (preferred > 1 && (pixelWidth / preferred < 640 || pixelHeight / preferred < 360)) preferred--;
+        return preferred;
+    }
     public EditorLayout(int width, int height) {
         this.width = width; this.height = height;
         header = new Box(0, 0, width, 34);

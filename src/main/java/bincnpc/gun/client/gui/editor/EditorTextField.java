@@ -9,7 +9,7 @@ public final class EditorTextField extends EditBox {
     public boolean invalid;
     public EditorTextField(Font font, int x, int y, int width, int height, Component label) {
         super(font, x, y, width, height, label);
-        setBordered(false); setTextColor(EditorStyle.INK); setTextColorUneditable(EditorStyle.MUTED); setMaxLength(128);
+        setBordered(false); setTextShadow(false); setTextColor(EditorStyle.INK); setTextColorUneditable(EditorStyle.MUTED); setMaxLength(128);
     }
     @Override public void renderWidget(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         int edge = invalid ? EditorStyle.RED : isFocused() ? EditorStyle.GREEN : EditorStyle.MUTED;

@@ -27,21 +27,21 @@ public final class ThrowInventory {
     public void reset() { java.util.Arrays.fill(spent, 0); resetAfterDeath = false; epoch++; }
     public void died() { resetAfterDeath = true; }
     public void onAlive() { if (resetAfterDeath) reset(); }
-    public CompoundTag save() {
+    public CompoundTag save(net.minecraft.core.HolderLookup.Provider registries) {
         CompoundTag result = new CompoundTag(); ListTag list = new ListTag();
         for (int i = 0; i < SIZE; i++) if (!items[i].isEmpty()) {
-            CompoundTag item = items[i].save(new CompoundTag()); item.putInt("Slot", i); item.putInt("Spent", spent[i]); list.add(item);
+            CompoundTag item = (CompoundTag)items[i].save(registries); item.putInt("Slot", i); item.putInt("Spent", spent[i]); list.add(item);
         }
         result.put("Items", list); result.putBoolean("ResetAfterDeath", resetAfterDeath); return result;
     }
-    public void load(CompoundTag tag) {
+    public void load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         if (tag == null) tag = new CompoundTag();
         java.util.Arrays.fill(items, ItemStack.EMPTY); java.util.Arrays.fill(spent, 0); epoch++;
         resetAfterDeath = tag.getBoolean("ResetAfterDeath");
         for (Tag raw : tag.getList("Items", Tag.TAG_COMPOUND)) {
             CompoundTag item = (CompoundTag)raw; int slot = item.getInt("Slot");
             if (slot < 0 || slot >= SIZE || !items[slot].isEmpty()) continue;
-            items[slot] = ItemStack.of(item);
+            items[slot] = ItemStack.parseOptional(registries, item);
             if (!items[slot].isEmpty()) items[slot].setCount(Math.max(1, Math.min(64, Math.min(items[slot].getMaxStackSize(), items[slot].getCount()))));
             spent[slot] = Math.max(0, Math.min(items[slot].getCount(), item.getInt("Spent")));
         }

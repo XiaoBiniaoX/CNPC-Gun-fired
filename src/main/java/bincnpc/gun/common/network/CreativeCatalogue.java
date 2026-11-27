@@ -36,35 +36,37 @@ public final class CreativeCatalogue {
         for (Tab tab : nativeTabs) {
             boolean compatible = false;
             for (ItemStack item : tab.items()) if (bincnpc.gun.throwing.ThrowAdapters.find(item.copy()) != null) {
-                compatible = true; shown.add(item.copyWithCount(1).save(new CompoundTag()));
+                compatible = true; shown.add((CompoundTag)item.copyWithCount(1).save(registries));
             }
             if (compatible) result.add(tab);
         }
         Map<CompoundTag, ItemStack> missing = new LinkedHashMap<>();
         for (ItemStack item : bincnpc.gun.throwing.ThrowAdapters.catalogue()) {
             if (!item.isItemEnabled(features)) continue;
-            ItemStack copy = item.copyWithCount(1); CompoundTag key = copy.save(new CompoundTag());
+            ItemStack copy = item.copyWithCount(1); CompoundTag key = (CompoundTag)copy.save(registries);
             if (!shown.contains(key) && key.toString().length() <= 32768) missing.putIfAbsent(key, copy);
         }
         if (!missing.isEmpty()) {
             List<ItemStack> items = new ArrayList<>(missing.values());
-            items.sort(Comparator.comparing(item -> item.save(new CompoundTag()).toString()));
+            items.sort(Comparator.comparing(item -> item.save(registries).toString()));
             result.add(new Tab(THROWABLES, net.minecraft.network.chat.Component.translatable("cnpcgun.editor.throwRegistry").getString(), List.copyOf(items)));
         }
         return List.copyOf(result);
     }
-    public static int fingerprint(ItemStack stack) {
-        CompoundTag saved = stack.save(new CompoundTag()).copy();
+    public static int fingerprint(ItemStack stack, HolderLookup.Provider registries) {
+        CompoundTag saved = (CompoundTag)stack.save(registries);
         // Native GunData reads create empty compounds; UUID identifies a runtime instance,
         // not a creative variant. Keep ammo selection, overrides, perks, attachments and Energy.
-        if (superbGun(stack.getItem()) && saved.contains("tag", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
-            CompoundTag tag = saved.getCompound("tag");
+        CompoundTag components = saved.getCompound("components");
+        if (superbGun(stack.getItem()) && components.contains("minecraft:custom_data", net.minecraft.nbt.Tag.TAG_COMPOUND)) {
+            CompoundTag tag = components.getCompound("minecraft:custom_data");
             if (tag.contains("GunData", net.minecraft.nbt.Tag.TAG_COMPOUND)) tag.getCompound("GunData").remove("UUID");
             for (String key : new String[]{"GunData", "Perks", "Attachments"}) {
                 if (tag.contains(key, net.minecraft.nbt.Tag.TAG_COMPOUND) && tag.getCompound(key).isEmpty()) tag.remove(key);
             }
-            if (tag.isEmpty()) saved.remove("tag");
+            if (tag.isEmpty()) components.remove("minecraft:custom_data");
         }
+        if (components.isEmpty()) saved.remove("components");
         return saved.hashCode();
     }
     private static boolean superbGun(Item item) {
@@ -99,9 +101,9 @@ public final class CreativeCatalogue {
     }
     private static ItemStack checked(ServerPlayer player, ItemStack item, int expected) {
         if (item == null || item.isEmpty() || item.is(noppes.npcs.CustomItems.wand)
-                || !item.isItemEnabled(player.level().enabledFeatures()) || item.save(new CompoundTag()).toString().length() > 32768)
+                || !item.isItemEnabled(player.level().enabledFeatures()) || item.save(player.registryAccess()).toString().length() > 32768)
             throw new IllegalArgumentException("unavailable catalogue item");
-        int actual = fingerprint(item);
+        int actual = fingerprint(item, player.registryAccess());
         if (actual != expected) throw new Changed("creative template changed for " + BuiltInRegistries.ITEM.getKey(item.getItem())
             + " (expected " + expected + ", actual " + actual + ")");
         return item.copyWithCount(1);

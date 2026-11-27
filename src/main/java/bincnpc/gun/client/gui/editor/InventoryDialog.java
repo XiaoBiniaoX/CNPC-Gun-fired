@@ -9,6 +9,7 @@ import bincnpc.gun.common.network.GunNetwork.Operation;
 import com.google.gson.*;
 import java.util.*;
 import java.util.function.BiConsumer;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.*;
 import net.minecraft.client.gui.narration.NarrationElementOutput;
@@ -174,7 +175,7 @@ public final class InventoryDialog extends EditorDialogs.Base {
         previous.active = tabPage > 0; next.active = tabPage + 1 < tabStrip.pageCount();
     }
     @Override public void tick() {
-        super.tick(); search.tick(); presetSearch.tick();
+        super.tick();
         if (session.status.startsWith("cnpcgun.error")) error = GuiSupport.tr(session.status); else if (!catalogue.isEmpty()) error = "";
         if (presetHash != itemPresets().hashCode()) { presetHash = itemPresets().hashCode(); presets.replaceRows(presetRows()); }
         update();
@@ -238,7 +239,7 @@ public final class InventoryDialog extends EditorDialogs.Base {
             if (tab != null) for (int i = 0; i < tab.items().size(); i++) {
                 ItemStack template = tab.items().get(i);
                 // Freeze the source hash before any native name, tooltip or rendering call.
-                int fingerprint = CreativeCatalogue.fingerprint(template);
+                int fingerprint = CreativeCatalogue.fingerprint(template, Minecraft.getInstance().level.registryAccess());
                 ItemStack item = template.copy();
                 String text = item.getHoverName().getString() + " " + net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item.getItem());
                 if (!item.isEmpty() && (slotBase == 0 || throwable(item)) && text.toLowerCase(Locale.ROOT).contains(needle)) result.add(new Entry(tab, i, fingerprint, item));
@@ -266,7 +267,7 @@ public final class InventoryDialog extends EditorDialogs.Base {
             JsonObject input = source(); input.addProperty("tab", entry.tab.id()); input.addProperty("itemIndex", entry.index);
             input.addProperty("fingerprint", entry.fingerprint); equipTemplate(Operation.EQUIP_CREATIVE, input, entry.item.getMaxStackSize()); return true;
         }
-        @Override public boolean mouseScrolled(double x, double y, double delta) {
+        @Override public boolean mouseScrolled(double x, double y, double horizontal, double delta) {
             if (!isMouseOver(x, y)) return false; itemPage = Math.max(0, Math.min(pageCount() - 1, itemPage - (int)Math.signum(delta))); return true;
         }
         void tooltip(GuiGraphics g, int x, int y) { Entry entry = at(x, y); if (entry != null) g.renderTooltip(font, entry.item, x, y); }

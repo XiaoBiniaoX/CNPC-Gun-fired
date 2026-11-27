@@ -92,7 +92,7 @@ public final class CombatDecisions {
         private Ticket(Snapshot snapshot, long epoch) { this.snapshot = snapshot; this.epoch = epoch; }
         public boolean finished() { return finished || cancelled || epoch != generation; }
         public Advice advice() { return finished && !cancelled && epoch == generation ? advice : null; }
-        public void cancel() { cancelled = true; advice = null; }
+        public void cancel() { cancelled = true; advice = null; ThreadPoolExecutor pool = executor; if (pool != null) pool.remove(this); }
         @Override public void run() {
             try {
                 if (cancelled || epoch != generation || Thread.currentThread().isInterrupted()) return;
@@ -117,7 +117,13 @@ public final class CombatDecisions {
         synchronized (LIFECYCLE) {
             if (executor == null || executor.isShutdown()) return null;
             long epoch = generation;
-            FutureTask<SearchResult> task = new FutureTask<>(() -> new SearchResult(snapshot, TargetSearch.rank(snapshot), epoch));
+            FutureTask<SearchResult> task = new FutureTask<>(() -> new SearchResult(snapshot, TargetSearch.rank(snapshot), epoch)) {
+                @Override public boolean cancel(boolean interrupt) {
+                    boolean cancelled = super.cancel(interrupt);
+                    ThreadPoolExecutor pool = executor; if (cancelled && pool != null) pool.remove(this);
+                    return cancelled;
+                }
+            };
             try { executor.execute(task); return task; } catch (RejectedExecutionException full) { return null; }
         }
     }

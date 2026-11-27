@@ -19,6 +19,8 @@ public final class EditorSession {
     private Consumer<GunNetwork.Response> callback;
     private GunNetwork.Operation waitingOperation;
     public GunNetwork.Operation completedOperation;
+    private JsonObject capabilitySnapshot;
+    private final Map<String, Boolean> capabilityCache = new HashMap<>();
     public EditorSession(UUID npcId) { this.npcId = npcId; }
     public boolean ready() { return snapshot != null && snapshot.has("values") && snapshot.get("values").isJsonObject(); }
     public boolean send(GunNetwork.Operation operation, JsonObject input) { return send(operation, input, null); }
@@ -29,7 +31,7 @@ public final class EditorSession {
             pending = true; waitingTicks = 0; idleTicks = 0; callback = completed;
             waitingOperation = operation;
             status = operation == GunNetwork.Operation.OPEN || operation == GunNetwork.Operation.REFRESH ? "cnpcgun.gui.loading" : "cnpcgun.gui.saving";
-            GunNetwork.CHANNEL.sendToServer(new GunNetwork.Request(npcId, token, revision, ++requestId, operation, json));
+            net.neoforged.neoforge.network.PacketDistributor.sendToServer(new GunNetwork.Request(npcId, token, revision, ++requestId, operation, json));
             return true;
         } catch (IllegalArgumentException | IllegalStateException e) { pending = false; callback = null; status = "cnpcgun.error.invalid_argument"; return false; }
     }
@@ -57,14 +59,14 @@ public final class EditorSession {
         if (pending && ++waitingTicks > 200) { pending = false; callback = null; status = "cnpcgun.gui.timeout"; }
         if (ready() && ++heartbeatTicks >= 600 && !pending && !token.equals(GunNetwork.NO_TOKEN)) {
             heartbeatTicks = 0;
-            GunNetwork.CHANNEL.sendToServer(new GunNetwork.Request(npcId, token, revision, ++requestId, GunNetwork.Operation.HEARTBEAT, "{}"));
+            net.neoforged.neoforge.network.PacketDistributor.sendToServer(new GunNetwork.Request(npcId, token, revision, ++requestId, GunNetwork.Operation.HEARTBEAT, "{}"));
         }
         if (!allowRefresh) idleTicks = 0;
         if (allowRefresh && !pending && ready() && ++idleTicks >= 400) send(GunNetwork.Operation.REFRESH, new JsonObject());
     }
     public void close() {
         if (!token.equals(GunNetwork.NO_TOKEN) && net.minecraft.client.Minecraft.getInstance().getConnection() != null)
-            GunNetwork.CHANNEL.sendToServer(new GunNetwork.Request(npcId, token, revision, ++requestId, GunNetwork.Operation.CLOSE, "{}"));
+            net.neoforged.neoforge.network.PacketDistributor.sendToServer(new GunNetwork.Request(npcId, token, revision, ++requestId, GunNetwork.Operation.CLOSE, "{}"));
         snapshot = new JsonObject(); slots = bincnpc.gun.common.network.Equipment.empty();
         callback = null; pending = false; token = GunNetwork.NO_TOKEN;
     }
@@ -89,6 +91,10 @@ public final class EditorSession {
     }
     public boolean has(String capability) {
         if (!ready() || capability == null) return false;
+        if (capabilitySnapshot != snapshot) { capabilitySnapshot = snapshot; capabilityCache.clear(); }
+        return capabilityCache.computeIfAbsent(capability, this::hasCapability);
+    }
+    private boolean hasCapability(String capability) {
         for (JsonElement item : array("editableWeapons")) {
             if (!item.isJsonObject()) continue;
             JsonObject weapon = item.getAsJsonObject();

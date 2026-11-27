@@ -7,7 +7,7 @@ import bincnpc.gun.common.script.EventBridge;
 import bincnpc.gun.gun.adapter.GunAdapter;
 import me.xjqsh.lrtactical.item.ThrowableItem;
 import me.xjqsh.lrtactical.api.item.IThrowable;
-import me.xjqsh.lrtactical.capability.CustomItemCoolDownsProvider;
+import me.xjqsh.lrtactical.capability.CustomItemCoolDowns;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.ItemStack;
 
@@ -47,7 +47,7 @@ public final class LrAdapter implements GunAdapter {
         State state = state(ctx);
         if (state.preparing) return Result.fail("BUSY");
         var category = index.getData().getCooldownCategory();
-        boolean cooldown = category != null && ctx.npc.getCapability(CustomItemCoolDownsProvider.CAPABILITY)
+        boolean cooldown = category != null && CustomItemCoolDowns.get(ctx.npc)
             .map(cap -> cap.isOnCooldown(category)).orElse(false);
         if (cooldown) return Result.fail("COOLDOWN");
         if (ctx.weapon.isEmpty()) return Result.fail("NO_AMMO");

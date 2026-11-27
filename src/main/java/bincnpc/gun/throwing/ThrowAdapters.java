@@ -3,7 +3,7 @@ package bincnpc.gun.throwing;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.projectile.*;
 import net.minecraft.world.item.*;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 import noppes.npcs.entity.EntityNPCInterface;
 
 /** Optional implementations are linked only when their owning mod is loaded. */
@@ -12,7 +12,7 @@ public final class ThrowAdapters {
         @Override public boolean matches(ItemStack item) { return item.is(Items.SNOWBALL) || item.is(Items.FIRE_CHARGE) || item.is(Items.EGG) || item.getItem() instanceof ThrowablePotionItem; }
         @Override public Projectile create(ServerLevel level, EntityNPCInterface owner, ItemStack item) {
             if (item.is(Items.FIRE_CHARGE)) {
-                SmallFireball fire = new SmallFireball(level, owner, 0, 0, 0); fire.setItem(item.copyWithCount(1)); return fire;
+                SmallFireball fire = new SmallFireball(level, owner, net.minecraft.world.phys.Vec3.ZERO); fire.setItem(item.copyWithCount(1)); return fire;
             }
             ThrowableItemProjectile projectile = item.is(Items.SNOWBALL) ? new Snowball(level, owner)
                 : item.is(Items.EGG) ? new ThrownEgg(level, owner) : new ThrownPotion(level, owner);
@@ -36,7 +36,7 @@ public final class ThrowAdapters {
     public static ThrowAdapter find(ItemStack item) {
         if (item == null || item.isEmpty()) return null;
         if (VANILLA.matches(item)) return VANILLA;
-        for (String mod : new String[]{"lrtactical", "cgm", "superbwarfare"}) {
+        for (String mod : new String[]{"lrtactical", "scguns", "superbwarfare"}) {
             try { ThrowAdapter adapter = optional(mod); if (adapter != null && adapter.matches(item)) return adapter; }
             catch (RuntimeException | LinkageError error) { report(mod, error); }
         }
@@ -46,7 +46,7 @@ public final class ThrowAdapters {
         if (ModList.get() == null || !ModList.get().isLoaded(mod)) return null;
         return optional.computeIfAbsent(mod, id -> switch (id) {
             case "lrtactical" -> new bincnpc.gun.compat.lr.LrThrowAdapter();
-            case "cgm" -> new bincnpc.gun.compat.cgm.CgmThrowAdapter();
+            case "scguns" -> new bincnpc.gun.compat.cgm.CgmThrowAdapter();
             case "superbwarfare" -> new bincnpc.gun.compat.superb.SuperbThrowAdapter();
             default -> throw new IllegalArgumentException("throwable adapter");
         });
@@ -57,11 +57,11 @@ public final class ThrowAdapters {
     }
     public static java.util.List<ItemStack> catalogue() {
         java.util.List<ItemStack> items = new java.util.ArrayList<>();
-        for (net.minecraft.world.item.Item item : net.minecraftforge.registries.ForgeRegistries.ITEMS) {
+        for (net.minecraft.world.item.Item item : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
             ItemStack stack = new ItemStack(item);
             if (find(stack) != null && items.size() < 4096) items.add(stack);
         }
-        for (String mod : new String[]{"lrtactical", "cgm", "superbwarfare"}) {
+        for (String mod : new String[]{"lrtactical", "scguns", "superbwarfare"}) {
             try {
                 ThrowAdapter adapter = optional(mod); if (adapter == null) continue;
                 for (ItemStack stack : adapter.catalogue()) if (stack != null && !stack.isEmpty() && items.size() < 4096) items.add(stack.copyWithCount(1));

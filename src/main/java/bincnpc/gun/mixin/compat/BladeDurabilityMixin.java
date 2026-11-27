@@ -13,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 @Mixin(targets = "mods.flammpfeil.slashblade.item.ItemSlashBlade", remap = false)
 public abstract class BladeDurabilityMixin {
     @Inject(method = "damageItem", at = @At("HEAD"), cancellable = true, require = 0)
-    private void cnpcgun$protect(ItemStack stack, int amount, LivingEntity entity, Consumer<LivingEntity> onBroken, CallbackInfoReturnable<Integer> cir) {
+    private void cnpcgun$protect(ItemStack stack, int amount, LivingEntity entity, Consumer<net.minecraft.world.item.Item> onBroken, CallbackInfoReturnable<Integer> cir) {
         if (entity instanceof EntityNPCInterface npc && !npc.level().isClientSide
             && CombatService.data(npc).config.bool("slashblade.protectDurability")) cir.setReturnValue(0);
     }

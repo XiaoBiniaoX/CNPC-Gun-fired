@@ -123,19 +123,19 @@ public final class Armory {
         return active;
     }
 
-    public CompoundTag save() {
+    public CompoundTag save(net.minecraft.core.HolderLookup.Provider registries) {
         CompoundTag tag = new CompoundTag();
         tag.putInt("Active", active);
         ListTag list = new ListTag();
         for (int i = 0; i < SIZE; i++) if (i != active && !slots[i].isEmpty()) {
-            CompoundTag item = slots[i].save(new CompoundTag());
+            CompoundTag item = (CompoundTag)slots[i].save(registries);
             item.putInt("Slot", i); list.add(item);
         }
         tag.put("Items", list);
         return tag;
     }
 
-    public void load(CompoundTag tag) {
+    public void load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         returnTimer.reset();
         if (tag == null) tag = new CompoundTag();
         active = Math.max(0, Math.min(SIZE - 1, tag.getInt("Active")));
@@ -143,7 +143,7 @@ public final class Armory {
         for (Tag raw : tag.getList("Items", Tag.TAG_COMPOUND)) {
             CompoundTag item = (CompoundTag)raw;
             int i = item.getInt("Slot");
-            if (i >= 0 && i < SIZE && i != active && slots[i].isEmpty()) slots[i] = ItemStack.of(item);
+            if (i >= 0 && i < SIZE && i != active && slots[i].isEmpty()) slots[i] = ItemStack.parseOptional(registries, item);
         }
     }
 }

@@ -114,7 +114,7 @@ public final class GraphCanvas extends AbstractWidget {
         return false;
     }
     @Override public boolean mouseReleased(double x, double y, int button) { panning = false; dragging = ""; if (moved) lastNode = ""; return true; }
-    @Override public boolean mouseScrolled(double x, double y, double delta) {
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double delta) {
         if (!new EditorLayout.Box(getX(), getY(), width, height).contains(x, y)) return false;
         double before = zoom; zoom = Math.max(0.5, Math.min(1.75, zoom + delta * 0.1));
         panX = x - getX() - (x - getX() - panX) * zoom / before; panY = y - getY() - (y - getY() - panY) * zoom / before; return true;

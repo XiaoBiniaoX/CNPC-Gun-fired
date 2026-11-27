@@ -10,13 +10,13 @@ import io.redspace.irons_artifice.data.*;
 import io.redspace.irons_artifice.api.ComposeShotEvent;
 import io.redspace.irons_artifice.utils.IronsArtificeTags;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.common.MinecraftForge;
+import net.neoforged.neoforge.common.NeoForge;
 import noppes.npcs.entity.EntityNPCInterface;
 
 public final class ArtificeAdapter implements GunAdapter {
     private final java.util.function.Consumer<ComposeShotEvent> composeListener = this::compose;
-    public ArtificeAdapter() { MinecraftForge.EVENT_BUS.addListener(composeListener); }
-    @Override public void close() { MinecraftForge.EVENT_BUS.unregister(composeListener); }
+    public ArtificeAdapter() { NeoForge.EVENT_BUS.addListener(composeListener); }
+    @Override public void close() { NeoForge.EVENT_BUS.unregister(composeListener); }
     @Override public String id() { return "irons_artifice"; }
     @Override public boolean matches(ItemStack stack) { return stack != null && stack.getItem() instanceof GunItem item && item.getGun() != null; }
     private GunItem gun(ItemStack stack) { return (GunItem)stack.getItem(); }

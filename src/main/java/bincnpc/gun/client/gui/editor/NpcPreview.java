@@ -13,7 +13,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 import noppes.npcs.api.NpcAPI;
 import noppes.npcs.entity.EntityNPCInterface;
 
@@ -143,9 +143,9 @@ public final class NpcPreview extends AbstractWidget {
         EntityNPCInterface copy = model();
         if (copy == null) { EditorStyle.text(g, font, Component.translatable("cnpcgun.editor.previewUnavailable").getString(), getX() + 6, getY() + 28, width - 12, EditorStyle.WHITE); return; }
         int scale = modelScale(copy);
-        int x = getX() + width / 2, y = getY() + height - 22;
         g.flush(); g.enableScissor(getX() + 2, getY() + 19, getX() + width - 2, getY() + height - 19);
-        InventoryScreen.renderEntityInInventoryFollowsMouse(g, x, y, scale, (x - mx) * 0.15F, (getY() + height / 2 - my) * 0.15F, copy);
+        InventoryScreen.renderEntityInInventoryFollowsMouse(g, getX() + 2, getY() + 19,
+            getX() + width - 2, getY() + height - 22, scale, 0.0625F, mx, my, copy);
         g.disableScissor(); g.flush();
         EditorStyle.text(g, font, action.isEmpty() ? Component.translatable(playing() ? "cnpcgun.editor.previewPlaying" : "cnpcgun.editor.previewReady").getString() : action,
             getX() + 6, getY() + height - 13, width - 12, 0xFFB6C7A1);

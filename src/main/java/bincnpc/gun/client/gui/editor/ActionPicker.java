@@ -64,5 +64,4 @@ public final class ActionPicker extends EditorDialogs.Base {
         list.filter(query); search.setResponder(text -> { query = text; list.filter(text); });
         button(0, 1, Component.translatable("gui.cancel"), EditorButton.Kind.NORMAL, host::closeDialog);
     }
-    @Override public void tick() { super.tick(); if (search != null) search.tick(); }
 }

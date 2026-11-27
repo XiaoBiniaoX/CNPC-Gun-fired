@@ -9,16 +9,10 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
     @Override public void onLoad(String mixinPackage) {}
     @Override public String getRefMapperConfig() { return null; }
     @Override public boolean shouldApplyMixin(String target, String mixin) {
-        // Forge's ModLauncher provider only supports transformed bytecode.
-        if (mixin.endsWith("ExternalStoreInvoker") || mixin.endsWith("ExternalPortableMixin")) {
-            try {
-                ClassNode node = MixinService.getService().getBytecodeProvider().getClassNode(target, true);
-                return mixin.endsWith("ExternalPortableMixin") ? node.methods.stream().anyMatch(method -> method.name.equals("makeAllPortable"))
-                    : node.methods.stream().anyMatch(method -> method.name.equals("<init>") && method.desc.contains("Ljava/util/function/Predicate;Ljava/util/function/Predicate;"));
-            } catch (ClassNotFoundException | java.io.IOException e) { return false; }
-        }
         if (!mixin.contains(".compat.")) return true;
         try {
+            if (mixin.endsWith("TaczAnimationAccess")) MixinService.getService().getBytecodeProvider()
+                .getClassNode("dev.kosmx.playerAnim.core.data.KeyframeAnimation", true);
             ClassNode node = MixinService.getService().getBytecodeProvider().getClassNode(target, true);
             if (mixin.endsWith("TaczBurstMixin")) return node.methods.stream().anyMatch(method -> method.name.equals("modifyProperty")
                 && method.desc.equals("(Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;"));

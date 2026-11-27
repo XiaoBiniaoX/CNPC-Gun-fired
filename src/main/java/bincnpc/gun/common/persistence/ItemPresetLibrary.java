@@ -14,27 +14,27 @@ public final class ItemPresetLibrary extends SavedData {
     private final Map<String, Entry> entries = new LinkedHashMap<>();
     public static ItemPresetLibrary get(ServerPlayer player) {
         if (player == null || player.getServer() == null) throw new IllegalArgumentException("item presets require a server player");
-        return player.getServer().overworld().getDataStorage().computeIfAbsent(ItemPresetLibrary::load, ItemPresetLibrary::new, "cnpcgun_item_presets");
+        return player.getServer().overworld().getDataStorage().computeIfAbsent(new SavedData.Factory<>(ItemPresetLibrary::new, ItemPresetLibrary::load), "cnpcgun_item_presets");
     }
-    public static ItemPresetLibrary load(CompoundTag tag) {
+    public static ItemPresetLibrary load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         ItemPresetLibrary library = new ItemPresetLibrary();
         if (tag == null) return library;
         for (Tag raw : tag.getList("Items", Tag.TAG_COMPOUND)) {
             if (library.entries.size() >= 256) break;
             CompoundTag item = (CompoundTag)raw;
             if (!item.hasUUID("Owner") || item.getString("Id").length() > 64 || item.getString("Title").length() > 48) continue;
-            ItemStack stack = ItemStack.of(item.getCompound("Item"));
-            if (!stack.isEmpty() && stack.save(new CompoundTag()).toString().length() <= 32768) {
+            ItemStack stack = ItemStack.parseOptional(registries, item.getCompound("Item"));
+            if (!stack.isEmpty() && stack.save(registries).toString().length() <= 32768) {
                 stack.setCount(1); library.entries.put(item.getString("Id"), new Entry(item.getUUID("Owner"), item.getString("Title"), stack));
             }
         }
         return library;
     }
-    @Override public CompoundTag save(CompoundTag tag) {
+    @Override public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         ListTag list = new ListTag();
         entries.forEach((id, entry) -> {
             CompoundTag item = new CompoundTag(); item.putString("Id", id); item.putUUID("Owner", entry.owner); item.putString("Title", entry.title);
-            item.put("Item", entry.item.save(new CompoundTag())); list.add(item);
+            item.put("Item", entry.item.save(registries)); list.add(item);
         });
         tag.put("Items", list); return tag;
     }
@@ -53,7 +53,7 @@ public final class ItemPresetLibrary extends SavedData {
         title = title.trim();
         if (!player.isCreative()) return Result.fail("PERMISSION_DENIED");
         if (title.isEmpty() || title.length() > 48 || title.chars().anyMatch(Character::isISOControl) || stack.isEmpty()
-            || stack.is(noppes.npcs.CustomItems.wand) || stack.save(new CompoundTag()).toString().length() > 32768) return Result.fail("INVALID_ARGUMENT");
+            || stack.is(noppes.npcs.CustomItems.wand) || stack.save(player.registryAccess()).toString().length() > 32768) return Result.fail("INVALID_ARGUMENT");
         long owned = entries.values().stream().filter(entry -> entry.owner.equals(player.getUUID())).count();
         if (owned >= 64 || entries.size() >= 256) return Result.fail("CONFLICT");
         String id = UUID.randomUUID().toString(); ItemStack copy = stack.copy(); copy.setCount(1);

@@ -31,7 +31,7 @@ public final class EditorScrollText extends AbstractWidget {
             g.fill(getX() + width - 4, top, getX() + width - 2, top + thumb, EditorStyle.MUTED);
         }
     }
-    @Override public boolean mouseScrolled(double x, double y, double delta) {
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double delta) {
         if (!isMouseOver(x, y)) return false;
         scroll = EditorLayout.clampScroll(scroll - (int)(delta * 24), lines.size() * 12 + 10, height); return true;
     }

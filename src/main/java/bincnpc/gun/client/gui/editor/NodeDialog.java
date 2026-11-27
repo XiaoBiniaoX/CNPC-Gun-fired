@@ -72,5 +72,4 @@ public final class NodeDialog extends EditorDialogs.Base {
         });
         button(1, 2, Component.translatable("gui.cancel"), EditorButton.Kind.NORMAL, host::closeDialog);
     }
-    @Override public void tick() { super.tick(); if (form != null) form.tick(); }
 }

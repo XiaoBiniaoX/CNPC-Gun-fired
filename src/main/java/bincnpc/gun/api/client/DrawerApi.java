@@ -10,9 +10,9 @@ import net.minecraft.resources.ResourceLocation;
 /** Client-only editor extensions. Register once on the client thread during client setup. */
 public final class DrawerApi {
     public static final int VERSION = 2;
-    public static final ResourceLocation INVENTORY = new ResourceLocation("cnpcgun", "inventory");
-    public static final ResourceLocation GUN = new ResourceLocation("cnpcgun", "gun");
-    public static final ResourceLocation BLADE = new ResourceLocation("cnpcgun", "blade");
+    public static final ResourceLocation INVENTORY = ResourceLocation.fromNamespaceAndPath("cnpcgun", "inventory");
+    public static final ResourceLocation GUN = ResourceLocation.fromNamespaceAndPath("cnpcgun", "gun");
+    public static final ResourceLocation BLADE = ResourceLocation.fromNamespaceAndPath("cnpcgun", "blade");
     public record Drawer(ResourceLocation id, Component title) {}
     public record Page(ResourceLocation id, ResourceLocation drawer, Component title, Function<Context, Screen> factory, boolean dialog) {}
     /** Entry-time summary only. closePage consults LeaveHandler; closeDialog directly pops the top dialog. */

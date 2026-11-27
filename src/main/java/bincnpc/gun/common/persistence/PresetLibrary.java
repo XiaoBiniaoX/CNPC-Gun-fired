@@ -12,7 +12,7 @@ public final class PresetLibrary extends SavedData {
     private final Map<String, JsonObject> templates = new LinkedHashMap<>();
     private final Map<String, String> unparsed = new LinkedHashMap<>();
     public static PresetLibrary get(CombatContext ctx) {
-        return ctx.npc.getServer().overworld().getDataStorage().computeIfAbsent(PresetLibrary::load, PresetLibrary::new, "cnpcgun_presets");
+        return ctx.npc.getServer().overworld().getDataStorage().computeIfAbsent(new SavedData.Factory<>(PresetLibrary::new, (tag, registries) -> load(tag)), "cnpcgun_presets");
     }
     public static PresetLibrary load(CompoundTag tag) {
         PresetLibrary library = new PresetLibrary();
@@ -26,7 +26,7 @@ public final class PresetLibrary extends SavedData {
         }
         return library;
     }
-    @Override public CompoundTag save(CompoundTag tag) {
+    @Override public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         CompoundTag entries = new CompoundTag();
         templates.forEach((id, config) -> entries.putString(id, SafeJson.GSON.toJson(config)));
         unparsed.forEach(entries::putString);

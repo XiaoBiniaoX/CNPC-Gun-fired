@@ -15,7 +15,7 @@ public final class EditorChecks {
     private static int checks;
     public static void main(String[] args) { run(); }
     public static void run() {
-        checks = 0; viewports(); menu(); drawers(); leaving(); languages(); drafts(); graphs();
+        checks = 0; scaling(); viewports(); menu(); drawers(); leaving(); languages(); drafts(); graphs();
         System.out.println("CNPCGUN_EDITOR_CHECKS=" + checks + " PASSED");
     }
     private static void check(boolean condition, String message) { checks++; if (!condition) throw new AssertionError(message); }
@@ -30,6 +30,21 @@ public final class EditorChecks {
     private static boolean separate(List<Box> boxes) {
         for (int i = 0; i < boxes.size(); i++) for (int j = i + 1; j < boxes.size(); j++) if (boxes.get(i).intersects(boxes.get(j))) return false;
         return true;
+    }
+    private static void scaling() {
+        // Framebuffer sizes, not preselected logical viewports: auto scale caused the reported regressions.
+        for (int[] pixels : new int[][]{{854,480},{1280,720},{1366,768},{1600,900},{1920,1080},{2560,1440},{3840,2160}}) {
+            int vanilla = Math.min(pixels[0] / 320, pixels[1] / 240);
+            for (int preferred = 1; preferred <= vanilla; preferred++) {
+                int scale = EditorLayout.guiScale(pixels[0], pixels[1], preferred);
+                int w = (pixels[0] + scale - 1) / scale, h = (pixels[1] + scale - 1) / scale;
+                check(scale <= preferred && scale >= 1 && w >= 640 && h >= 360, "editor scale preserves usable space and smaller user scales");
+                Box view = new EditorLayout(w, h).body;
+                FormGrid grid = EditorLayout.formGrid(view, List.of(new FormField(1,false),new FormField(1,false)), false, 0);
+                check(grid.cells().get(0).row().y() == grid.cells().get(1).row().y(), "physical window reaches the two-column form breakpoint");
+            }
+        }
+        check(EditorLayout.guiScale(320, 240, 1) == 1, "small physical windows retain native scale");
     }
     private static void viewports() {
         for (int[] size : new int[][]{{320,240},{427,240},{640,360},{854,480},{960,540},{1280,720}}) {
@@ -149,9 +164,9 @@ public final class EditorChecks {
         check(draft.value(missing,"gun.reloadMaxTicks").getAsInt() == 60 && draft.value(null,"unknown.option").isJsonNull(), "null values use known defaults without inventing unknown fields");
     }
     private static void drawers() {
-        var drawer = new net.minecraft.resources.ResourceLocation("editorchecks", "tools");
-        var embedded = new net.minecraft.resources.ResourceLocation("editorchecks", "embedded");
-        var dialog = new net.minecraft.resources.ResourceLocation("editorchecks", "dialog");
+        var drawer = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("editorchecks", "tools");
+        var embedded = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("editorchecks", "embedded");
+        var dialog = net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("editorchecks", "dialog");
         var title = net.minecraft.network.chat.Component.literal("Extension");
         DrawerApi.registerDrawer(drawer, title);
         DrawerApi.registerPage(embedded, drawer, title, context -> null);
@@ -161,8 +176,8 @@ public final class EditorChecks {
             && pages.get(1).dialog(), "work area is the default; dialogs have a distinct entry point");
         rejected(() -> DrawerApi.registerPage(embedded, drawer, title, context -> null), "duplicate extension page rejected");
         rejected(() -> DrawerApi.registerDrawer(DrawerApi.GUN, title), "built-in drawers cannot be replaced");
-        rejected(() -> DrawerApi.registerPage(new net.minecraft.resources.ResourceLocation("editorchecks", "missing"),
-            new net.minecraft.resources.ResourceLocation("editorchecks", "unknown"), title, context -> null), "unknown drawer rejected");
+        rejected(() -> DrawerApi.registerPage(net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("editorchecks", "missing"),
+            net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("editorchecks", "unknown"), title, context -> null), "unknown drawer rejected");
         JsonObject summary = new JsonObject(); summary.addProperty("value", 1);
         int[] closed = new int[2];
         var context = new DrawerApi.Context(new UUID(0, 1), summary, screen -> {}, () -> closed[0]++, () -> closed[1]++);
@@ -209,7 +224,8 @@ public final class EditorChecks {
         for (int slot = 0; slot < 3; slot++) for (String setting : List.of("timing", "trajectory", "area", "lostTarget"))
             for (String option : ConfigSchema.get("throw.slot" + slot + "." + setting).values) keys.add("cnpcgun.editor.throw.option." + option.toLowerCase(Locale.ROOT));
         Set<String> previous = null;
-        for (String locale : List.of("en_us", "zh_cn")) {
+        Map<String, List<String>> placeholders = new HashMap<>();
+        for (String locale : List.of("en_us", "zh_cn", "ru_ru")) {
             String path = "/assets/cnpcgun/lang/" + locale + ".json";
             try (var stream = EditorChecks.class.getResourceAsStream(path)) {
                 check(stream != null, "bundled locale exists: " + locale);
@@ -217,7 +233,13 @@ public final class EditorChecks {
                 check(entries.entrySet().stream().allMatch(entry -> entry.getValue().isJsonPrimitive()
                     && entry.getValue().getAsJsonPrimitive().isString() && !entry.getValue().getAsString().isBlank()), "locale entries contain text: " + locale);
                 for (String key : keys) check(entries.has(key), "schema labels and computed tooltips have language text: " + locale + " / " + key);
-                if (previous != null) check(previous.equals(entries.keySet()), "Chinese and English locale keys match");
+                if (previous != null) check(previous.equals(entries.keySet()), "Chinese, English and Russian locale keys match");
+                for (var entry : entries.entrySet()) {
+                    List<String> tokens = java.util.regex.Pattern.compile("%(?:\\d+\\$)?[sd]").matcher(entry.getValue().getAsString())
+                        .results().map(java.util.regex.MatchResult::group).toList();
+                    if (locale.equals("en_us")) placeholders.put(entry.getKey(), tokens);
+                    else check(tokens.equals(placeholders.get(entry.getKey())), "translation placeholders match: " + locale + " / " + entry.getKey());
+                }
                 previous = new HashSet<>(entries.keySet());
             } catch (java.io.IOException failure) { throw new AssertionError("Could not read " + path, failure); }
         }

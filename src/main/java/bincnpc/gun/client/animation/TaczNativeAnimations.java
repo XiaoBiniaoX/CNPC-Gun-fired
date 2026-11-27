@@ -4,7 +4,7 @@ import bincnpc.gun.mixin.compat.TaczAnimationAccess;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.compat.playeranimator.AnimationName;
 import com.tacz.guns.compat.playeranimator.animation.PlayerAnimatorAssetManager;
-import dev.kosmx.playerAnim.api.layered.IAnimation;
+import com.zigythebird.playeranimcore.animation.layered.IAnimation;
 import dev.kosmx.playerAnim.api.layered.KeyframeAnimationPlayer;
 import noppes.npcs.entity.EntityNPCInterface;
 
@@ -16,7 +16,7 @@ final class TaczNativeAnimations {
         var display = TimelessAPI.getGunDisplay(npc.getMainHandItem()).orElse(null);
         if (display == null || display.getPlayerAnimator3rd() == null) return null;
         var data = ((TaczAnimationAccess)PlayerAnimatorAssetManager.get()).cnpcgun$animation(display.getPlayerAnimator3rd(), name).orElse(null);
-        return data == null ? null : new Clip(new KeyframeAnimationPlayer(data), Math.max(1, Math.min(2400, data.endTick)));
+        return data == null ? null : new Clip(LegacyAnimationBridge.wrap(new KeyframeAnimationPlayer(data)), Math.max(1, Math.min(2400, data.endTick)));
     }
     static Clip action(EntityNPCInterface npc, String pose, boolean aiming) {
         return switch (pose) {

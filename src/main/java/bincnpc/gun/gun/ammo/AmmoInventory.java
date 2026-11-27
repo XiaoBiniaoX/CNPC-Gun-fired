@@ -1,7 +1,7 @@
 package bincnpc.gun.gun.ammo;
 
 import net.minecraft.world.item.ItemStack;
-import net.minecraftforge.items.IItemHandler;
+import net.neoforged.neoforge.items.IItemHandler;
 import noppes.npcs.api.NpcAPI;
 import noppes.npcs.api.wrapper.ItemStackWrapper;
 import noppes.npcs.entity.EntityNPCInterface;
@@ -57,7 +57,7 @@ public final class AmmoInventory implements IItemHandler {
             ItemStack s = getStackInSlot(i);
             hash = hash * 31 + s.getCount();
             hash = hash * 31 + (s.isEmpty() ? 0 : net.minecraft.core.registries.BuiltInRegistries.ITEM.getId(s.getItem()));
-            hash = hash * 31 + (s.hasTag() ? s.getTag().hashCode() : 0);
+            hash = hash * 31 + s.getComponents().hashCode();
         }
         return hash;
     }

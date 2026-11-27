@@ -7,8 +7,7 @@ import bincnpc.gun.gun.ammo.AmmoInventory;
 import bincnpc.gun.compat.superb.SuperbAmmo;
 import com.atsuishio.superbwarfare.data.gun.GunData;
 import net.minecraft.world.entity.Entity;
-import net.minecraftforge.common.util.LazyOptional;
-import net.minecraftforge.energy.IEnergyStorage;
+import net.neoforged.neoforge.energy.IEnergyStorage;
 import noppes.npcs.entity.EntityNPCInterface;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.*;
@@ -17,17 +16,17 @@ import org.spongepowered.asm.mixin.injection.callback.*;
 @Pseudo
 @Mixin(targets = "com.atsuishio.superbwarfare.data.gun.GunData", remap = false)
 public abstract class SuperbAmmoMixin {
-    @Unique private static final LazyOptional<IEnergyStorage> cnpcgun$infiniteEnergy = LazyOptional.of(() -> new IEnergyStorage() {
+    @Unique private static final IEnergyStorage cnpcgun$infiniteEnergy = new IEnergyStorage() {
         @Override public int receiveEnergy(int amount, boolean simulate) { return 0; }
         @Override public int extractEnergy(int amount, boolean simulate) { return Math.max(0, amount); }
         @Override public int getEnergyStored() { return Integer.MAX_VALUE; }
         @Override public int getMaxEnergyStored() { return Integer.MAX_VALUE; }
         @Override public boolean canExtract() { return true; }
         @Override public boolean canReceive() { return false; }
-    });
-    @Inject(method = "getEnergyProvider(Lnet/minecraft/world/entity/Entity;)Lnet/minecraftforge/common/util/LazyOptional;",
+    };
+    @Inject(method = "getEnergyProvider(Lnet/minecraft/world/entity/Entity;)Lnet/neoforged/neoforge/energy/IEnergyStorage;",
         at = @At("HEAD"), cancellable = true, require = 0)
-    private void cnpcgun$energy(Entity entity, CallbackInfoReturnable<LazyOptional<IEnergyStorage>> cir) {
+    private void cnpcgun$energy(Entity entity, CallbackInfoReturnable<IEnergyStorage> cir) {
         if (entity instanceof EntityNPCInterface npc && CombatService.serverThread(npc) && CombatService.isControlled(npc)
                 && CombatService.data(npc).config.bool("ammo.infinite")) cir.setReturnValue(cnpcgun$infiniteEnergy);
     }

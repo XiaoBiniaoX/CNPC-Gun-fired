@@ -60,7 +60,7 @@ public final class EditorList extends AbstractWidget {
         if (button != 0 || !active || !new EditorLayout.Box(getX(), getY(), width, height).contains(x, y)) return false;
         select((int)(y - getY() - 3 + scroll) / ROW); return true;
     }
-    @Override public boolean mouseScrolled(double x, double y, double delta) {
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double delta) {
         if (!new EditorLayout.Box(getX(), getY(), width, height).contains(x, y)) return false;
         scroll = EditorLayout.clampScroll(scroll - (int)Math.round(delta * ROW), shown.size() * ROW, height - 6); return true;
     }

@@ -3,15 +3,14 @@ package bincnpc.gun.compat.superb;
 import bincnpc.gun.throwing.ThrowAdapter;
 import com.atsuishio.superbwarfare.item.HandGrenade;
 import com.atsuishio.superbwarfare.item.DispenserLaunchable;
-import bincnpc.gun.mixin.ProjectileFactoryAccess;
+import bincnpc.gun.mixin.compat.SuperbProjectileFactoryAccess;
 import com.atsuishio.superbwarfare.item.RgoGrenade;
 import com.atsuishio.superbwarfare.item.projectile.M18SmokeGrenadeItem;
 import com.atsuishio.superbwarfare.entity.projectile.*;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.entity.projectile.ThrowableItemProjectile;
-import net.minecraft.core.dispenser.AbstractProjectileDispenseBehavior;
-import net.minecraft.core.PositionImpl;
+import com.atsuishio.superbwarfare.item.projectile.AbstractProjectileDispenseBehavior;
 import net.minecraft.world.item.ItemStack;
 import noppes.npcs.entity.EntityNPCInterface;
 import net.minecraft.world.phys.Vec3;
@@ -22,8 +21,8 @@ public final class SuperbThrowAdapter implements ThrowAdapter {
         if (level == null || owner == null || !matches(item) || !(item.getItem() instanceof DispenserLaunchable launchable)) return null;
         var behavior = launchable.getLaunchBehavior();
         if (!(behavior instanceof AbstractProjectileDispenseBehavior)) return null;
-        Projectile projectile = ((ProjectileFactoryAccess)behavior).cnpcgun$projectile(level,
-            new PositionImpl(owner.getX(), owner.getEyeY() - 0.18, owner.getZ()), item.copyWithCount(1));
+        Projectile projectile = ((SuperbProjectileFactoryAccess)behavior).cnpcgun$projectile(level,
+            new Vec3(owner.getX(), owner.getEyeY() - 0.18, owner.getZ()), item.copyWithCount(1));
         if (!(projectile instanceof FastThrowableProjectile)) { if (projectile != null) projectile.discard(); return null; }
         projectile.setOwner(owner);
         if (projectile instanceof ThrowableItemProjectile thrown) thrown.setItem(item.copyWithCount(1));

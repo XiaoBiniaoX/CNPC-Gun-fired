@@ -14,12 +14,12 @@ final class BladePreview {
         String type = SafeJson.string(parameters, "artsType", SafeJson.string(action, "defaultArtsType", "Success"));
         String id = SafeJson.string(SafeJson.objectField(action, "previewStages"), type, SafeJson.string(action, "stageId", ""));
         ResourceLocation stage = ResourceLocation.tryParse(id); if (stage == null) return "";
-        blade.getCapability(ItemSlashBlade.BLADESTATE).ifPresent(state -> { state.setComboSeq(stage); state.setLastActionTime(now); });
+        mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess.of(blade).ifPresent(state -> { state.setComboSeq(stage); state.setLastActionTime(now); });
         return "combo:" + stage;
     }
     static void clear(ItemStack blade, long now) {
         if (blade == null || blade.isEmpty()) return;
-        blade.getCapability(ItemSlashBlade.BLADESTATE).ifPresent(state -> {
+        mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess.of(blade).ifPresent(state -> {
             state.setComboSeq(mods.flammpfeil.slashblade.registry.ComboStateRegistry.NONE.getId()); state.setLastActionTime(now);
         });
     }

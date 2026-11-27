@@ -29,7 +29,7 @@ final class MaidPhaseRules {
         "judgement_cut_slash_just", "judgement_cut_slash_just2", "judgement_cut_end");
     private static boolean nativeId(ResourceLocation id, Set<String> paths) { return id != null && id.getNamespace().equals("slashblade") && paths.contains(id.getPath()); }
     static void describe(ISlashBladeState state, LivingEntity npc, ResourceLocation id, boolean highest, JsonObject out) {
-        ComboState combo = ComboStateRegistry.REGISTRY.get().getValue(id);
+        ComboState combo = ComboStateRegistry.REGISTRY.get(id);
         ResourceLocation timeout = combo == null ? ComboStateRegistry.NONE.getId() : combo.getNextOfTimeout(npc);
         long elapsed = Math.max(0, state.getElapsedTime(npc));
         boolean quick = nativeId(id, QUICK) || nativeId(timeout, QUICK);

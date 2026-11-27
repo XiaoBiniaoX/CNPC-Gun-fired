@@ -22,6 +22,7 @@ import bincnpc.gun.gun.switching.Armory;
 import bincnpc.gun.compat.superb.BocekDrawState;
 import com.google.gson.*;
 import java.util.*;
+import java.util.concurrent.*;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.tree.*;
 
@@ -29,7 +30,9 @@ import org.objectweb.asm.tree.*;
 public final class ContractChecks {
     private static int checks;
     public static void main(String[] args) throws Exception {
-        json(); schema(); graphs(); scheduling(); combatDecisions(); targetSearch(); ballistics(); throwingPolicy(); reloadTiming(); ammunitionPolicy(); recoil(); firing(); combatOptions(); bowDraw(); presets(); editing(); api();
+        MixinTargetChecks.run();
+        PersistenceChecks.run();
+        json(); schema(); graphs(); scheduling(); combatDecisions(); targetSearch(); combatQueue(); ballistics(); throwingPolicy(); reloadTiming(); ammunitionPolicy(); recoil(); firing(); combatOptions(); animationCompat(); bowDraw(); presets(); editing(); api();
         EditorChecks.run();
         System.out.println("CNPCGUN_CONTRACT_CHECKS=" + checks + " PASSED");
     }
@@ -254,6 +257,45 @@ public final class ContractChecks {
             }
         }
     }
+    private static void animationCompat() throws Exception {
+        // Plain JavaExec does not apply CNPC's access transformers. Inspect entity-bound
+        // presentation contracts without loading CNPC entities outside the NeoForge launcher.
+        MethodNode ownership = bytecode("bincnpc.gun.client.animation.NpcAnimations", "gunPose");
+        Set<String> ownershipFields = new HashSet<>();
+        boolean gunDomain = false, expiry = false, absent = false;
+        for (var instruction : ownership.instructions) {
+            if (instruction instanceof FieldInsnNode field) ownershipFields.add(field.name);
+            if (instruction instanceof LdcInsnNode literal && "GUN".equals(literal.cst)) gunDomain = true;
+            if (instruction instanceof IntInsnNode value && value.operand == 45) expiry = true;
+            if (instruction.getOpcode() == org.objectweb.asm.Opcodes.IFNULL) absent = true;
+        }
+        check(gunDomain && expiry && absent && ownershipFields.containsAll(List.of("domain", "summaryAge")),
+            "pose ownership retains domain, expiration and absent-animation guards (static)");
+        check(Collections.disjoint(ownershipFields, List.of("nativeGunAction", "nativeGunLoop", "idle")),
+            "fallback and deliberate idle suppression do not require a native clip (static)");
+        check(calls(bytecode("bincnpc.gun.client.animation.NpcAnimations", "clearPreview")).contains("java/util/Map.remove"),
+            "clearing preview removes pose ownership (static)");
+
+        var poseCalls = calls(bytecode("bincnpc.gun.mixin.compat.SeriousGunPoseMixin", "cnpcgun$weaponPose"));
+        check(poseCalls.contains("bincnpc/gun/client/animation/NpcAnimations.gunPose")
+            && poseCalls.contains("bincnpc/gun/client/animation/LegacyAnimationBridge.clearBends")
+            && Collections.frequency(calls(bytecode("bincnpc.gun.client.animation.LegacyAnimationBridge", "clearBends")),
+                "dev/kosmx/playerAnim/impl/animation/IBendHelper.bend") == 3,
+            "yielding Serious gun pose retains arm and torso bend cleanup");
+        check(calls(bytecode("bincnpc.gun.mixin.compat.TaczPoseMixin", "cnpcgun$nativeNpcClip"))
+            .contains("bincnpc/gun/client/animation/NpcAnimations.seriousGunPose"), "disabled CNPC-Gun still prevents TaCZ and Serious from applying the same pose twice");
+        for (String method : List.of("cnpcgun$restoreBefore", "cnpcgun$pose", "cnpcgun$restoreAfter"))
+            check(calls(bytecode("bincnpc.gun.mixin.NpcAnimationMixin", method)).contains("bincnpc/gun/mixin/NpcAnimationMixin.cnpcgun$visibleModel"),
+                "pose application and restoration agree on the visible stand-in model: " + method);
+        check(calls(bytecode("bincnpc.gun.mixin.NpcAnimationMixin", "cnpcgun$pose")).stream().noneMatch(call -> call.endsWith("PoseStack.pushPose"))
+            && calls(bytecode("bincnpc.gun.mixin.NpcAnimationMixin", "cnpcgun$beforePop")).stream().noneMatch(call -> call.endsWith("PoseStack.popPose")),
+            "native root animation uses the renderer's existing pose-stack scope");
+        try (var stream = ContractChecks.class.getResourceAsStream("/mixins.cnpcgun.json")) {
+            JsonObject config = JsonParser.parseReader(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonPrimitive mixin = new JsonPrimitive("compat.SeriousGunPoseMixin");
+            check(config.getAsJsonArray("client").contains(mixin) && !config.getAsJsonArray("mixins").contains(mixin), "optional animation compatibility is client-only");
+        }
+    }
     private static void graphs() {
         Map<String, ActionRegistry.Definition> actions = Map.of("slashblade:tests/basic", definition("slashblade:tests/basic", "NORMAL_ATTACK"));
         ComboGraph compiled = GraphValidator.validate(graph(), actions, false);
@@ -369,6 +411,40 @@ public final class ContractChecks {
             CombatDecisions.stop();
             check(!result.currentGeneration(), "server shutdown invalidates completed search results");
         } finally { CombatDecisions.stop(); }
+    }
+    private static void combatQueue() throws Exception {
+        var decision = combatSnapshot(0, 24, false, List.of(new CombatDecisions.Weapon(1, "tests:backup", false, true, 30, 30, 500)));
+        var search = new TargetSearch.Snapshot(new UUID(0, 1), "minecraft:overworld", 100, 0, 0, 0, 64, List.of());
+        CountDownLatch started = new CountDownLatch(2), release = new CountDownLatch(1);
+        CombatDecisions.start();
+        try {
+            var field = CombatDecisions.class.getDeclaredField("executor"); field.setAccessible(true);
+            var pool = (ThreadPoolExecutor)field.get(null);
+            for (int i = 0; i < 2; i++) pool.execute(() -> {
+                started.countDown();
+                try { release.await(); } catch (InterruptedException stopped) { Thread.currentThread().interrupt(); }
+            });
+            check(started.await(5, TimeUnit.SECONDS), "both workers are held while cancellation capacity is checked");
+            List<CombatDecisions.Ticket> decisions = new ArrayList<>();
+            List<FutureTask<CombatDecisions.SearchResult>> searches = new ArrayList<>();
+            for (int i = 0; i < CombatDecisions.MAX_QUEUE / 2; i++) {
+                decisions.add(CombatDecisions.submit(decision)); searches.add(CombatDecisions.submitSearch(search));
+            }
+            check(decisions.stream().allMatch(Objects::nonNull) && searches.stream().allMatch(Objects::nonNull)
+                && CombatDecisions.submit(decision) == null && CombatDecisions.submitSearch(search) == null,
+                "live work fills exactly the shared bounded queue without running on the caller");
+            decisions.forEach(CombatDecisions.Ticket::cancel); searches.forEach(task -> task.cancel(false));
+            check(pool.getQueue().isEmpty() && decisions.stream().allMatch(ticket -> ticket.finished() && ticket.advice() == null)
+                && searches.stream().allMatch(FutureTask::isCancelled), "cancelled decisions and searches immediately free all queue slots");
+            var pendingDecision = CombatDecisions.submit(decision); var pendingSearch = CombatDecisions.submitSearch(search);
+            check(pendingDecision != null && pendingSearch != null, "fresh combat work is accepted before either worker is released");
+            CombatDecisions.stop();
+            check(pendingDecision.finished() && pendingDecision.advice() == null && pendingSearch.isCancelled(),
+                "server shutdown cancels queued work and makes both result types unusable");
+            CombatDecisions.start();
+            check(CombatDecisions.submitSearch(search).get(5, TimeUnit.SECONDS).currentGeneration() && pendingDecision.advice() == null,
+                "a restarted server accepts new work without reviving old decisions");
+        } finally { release.countDown(); CombatDecisions.stop(); }
     }
     private static Ballistics.Request throwRequest(Ballistics.Trajectory mode, Ballistics.Vec target, Ballistics.Vec movement, int lead) {
         return new Ballistics.Request(new Ballistics.Vec(0, 1.6, 0), target, movement,
@@ -602,7 +678,10 @@ public final class ContractChecks {
         };
         for (String[] contract : methods) {
             Set<String> present = new HashSet<>();
-            for (var method : Class.forName("bincnpc.gun.common.script.ScriptApi$" + contract[0]).getDeclaredMethods()) present.add(method.getName());
+            try (var stream = ContractChecks.class.getResourceAsStream("/bincnpc/gun/common/script/ScriptApi$" + contract[0] + ".class")) {
+                ClassNode type = new ClassNode(); new ClassReader(stream).accept(type, ClassReader.SKIP_CODE | ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+                for (var method : type.methods) if ((method.access & org.objectweb.asm.Opcodes.ACC_PUBLIC) != 0) present.add(method.name);
+            }
             for (int i = 1; i < contract.length; i++) check(present.contains(contract[i]), "missing script method: " + contract[0] + "." + contract[i]);
         }
     }

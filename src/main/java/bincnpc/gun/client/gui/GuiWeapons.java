@@ -41,10 +41,10 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
         INVENTORY("inventoryGroup", Page.WEAPONS, Page.ADVANCED), GUN("gunGroup", Page.SHOOTING, Page.THROWING),
         BLADE("bladeGroup", Page.ACTIONS, Page.COMBOS, Page.PRESETS, Page.BLADE_SETTINGS);
         final String key; final Page[] pages;
-        net.minecraft.resources.ResourceLocation id() { return new net.minecraft.resources.ResourceLocation("cnpcgun", name().toLowerCase(Locale.ROOT)); }
+        net.minecraft.resources.ResourceLocation id() { return net.minecraft.resources.ResourceLocation.fromNamespaceAndPath("cnpcgun", name().toLowerCase(Locale.ROOT)); }
         Group(String key, Page... pages) { this.key = key; this.pages = pages; }
     }
-    private record Guard(AbstractWidget widget, BooleanSupplier allowed, String reason) {}
+    private record Guard(AbstractWidget widget, BooleanSupplier allowed, Tooltip disabledTooltip) {}
     private record Text(String text, int x, int y, int width, int color) {}
     private record SaveStep(Operation operation, JsonObject payload, Runnable acknowledged) {}
     private static final class ActionEdit {
@@ -165,11 +165,15 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
     }
     private EditorButton guardedButton(Box box, Component title, Kind kind, BooleanSupplier allowed, String reason, Runnable clicked) {
         EditorButton button = button(box, title, kind, clicked);
-        guards.add(new Guard(button, allowed, reason)); return button;
+        guards.add(new Guard(button, allowed, reason.isEmpty() ? null : Tooltip.create(Component.literal(reason)))); return button;
     }
     private void rebuild() { rebuildPending = true; }
     private void rebuildNow() { if (rebuildPending) { rebuildPending = false; clearWidgets(); init(); } }
     @Override protected void init() {
+        var window = minecraft.getWindow();
+        window.setGuiScale(EditorLayout.guiScale(window.getWidth(), window.getHeight(),
+            window.calculateScale(minecraft.options.guiScale().get(), minecraft.isEnforceUnicode())));
+        width = window.getGuiScaledWidth(); height = window.getGuiScaledHeight();
         boolean listFocused = masterList != null && getFocused() == masterList;
         boolean searchFocused = searchField != null && searchField.isFocused();
         if (form != null) { scrollPositions.put(formKey, form.scrollOffset()); invalidText.put(formKey, form.invalidText()); }
@@ -317,6 +321,20 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
         return form;
     }
     private void field(Parameter p) {
+        boolean shown = switch (p.id) {
+            case "gun.fireInterval" -> (!value("gun.firingMode").getAsString().equals("NATIVE") || value("gun.overrideNativeRate").getAsBoolean())
+                && !value("gun.firingMode").getAsString().equals("BURST") && !value("gun.randomInterval").getAsBoolean();
+            case "gun.fireRateMultiplier" -> !value("gun.firingMode").getAsString().equals("NATIVE") || value("gun.overrideNativeRate").getAsBoolean();
+            case "gun.randomInterval" -> (!value("gun.firingMode").getAsString().equals("NATIVE") || value("gun.overrideNativeRate").getAsBoolean())
+                && !value("gun.firingMode").getAsString().equals("BURST");
+            case "gun.minInterval", "gun.maxInterval" -> (!value("gun.firingMode").getAsString().equals("NATIVE") || value("gun.overrideNativeRate").getAsBoolean())
+                && !value("gun.firingMode").getAsString().equals("BURST") && value("gun.randomInterval").getAsBoolean();
+            case "gun.burstCount", "gun.burstInterval", "gun.burstCooldown" -> value("gun.firingMode").getAsString().equals("BURST");
+            case "gun.recoilMultiplier" -> value("gun.applyRecoil").getAsBoolean();
+            case "combat.pathfinding" -> value("combat.movement").getAsBoolean();
+            default -> true;
+        };
+        if (!shown) return;
         form.field(p, value(p.id), () -> editable(p), fieldReason(p), checked -> change(p.id, checked));
     }
     private String fieldReason(Parameter p) { return tr((p.id.startsWith("ammo.") || p.id.startsWith("throw.")) && !session.inventoryAllowed() ? "inventoryDenied" : "weaponCannotControl"); }
@@ -326,7 +344,8 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
     private void change(String key, JsonElement checked) {
         draft.set(session.values(), key, checked); localError = "";
         if (key.equals("ammo.defaultReserve") && checked.getAsInt() > value("ammo.reserveLimit").getAsInt()) draft.set(session.values(), "ammo.reserveLimit", checked);
-        if (key.equals("ammo.infinite") || key.equals("gun.reloadSpeedEnabled")) rebuild();
+        Parameter p = ConfigSchema.get(key);
+        if (p.type.equals("boolean") || p.type.equals("enum")) rebuild();
     }
     private void segments(String key) {
         Parameter p = ConfigSchema.get(key); form.segments(p, value(key), () -> editable(p), fieldReason(p), checked -> change(key, checked));
@@ -373,7 +392,8 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
         String slotKey = "weapon.slot" + weaponSlot + "."; field(ConfigSchema.get(slotKey + "priority"));
         for (String key : List.of("minRange", "maxRange", "maxHealth")) toggleNumber(slotKey + key + "Enabled", slotKey + key);
         pageHint = tr("selectedWeapon", GuiSupport.tr("cnpcgun.gui.slot" + weaponSlot), session.slot(weaponSlot).isEmpty() ? tr("emptySlot") : session.slot(weaponSlot).getHoverName().getString());
-        fields(tr("automaticSwitch"), p -> p.id.startsWith("weapon.") && !p.id.startsWith("weapon.slot") && !p.id.equals("weapon.primarySlot"));
+        fields(tr("automaticSwitch"), p -> p.id.equals("weapon.autoSwitch") || value("weapon.autoSwitch").getAsBoolean()
+            && p.id.startsWith("weapon.") && !p.id.startsWith("weapon.slot") && !p.id.equals("weapon.primarySlot"));
     }
     private void shooting() {
         newForm(body(), "shooting");
@@ -411,18 +431,29 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
         segments(key + "timing"); segments(key + "trajectory");
         for (String id : List.of("windup", "recovery", "speed", "priority", "minRange", "maxRange")) field(ConfigSchema.get(key + id));
         segments(key + "area");
-        for (String id : List.of("deviation", "lostTarget", "maxElevation", "maxDepression", "calculationRange", "prediction")) field(ConfigSchema.get(key + id));
+        if (value(key + "area").getAsString().equals("AREA")) field(ConfigSchema.get(key + "deviation"));
+        for (String id : List.of("lostTarget", "maxElevation", "maxDepression", "calculationRange", "prediction")) field(ConfigSchema.get(key + id));
         pageHint = tr("throwingHint");
     }
     private void ammunition() {
         form.heading(tr("reloadSpeed")); booleanSegments("gun.reloadSpeedEnabled");
-        field(ConfigSchema.get("gun.reloadMinTicks")); field(ConfigSchema.get("gun.reloadMaxTicks"));
-        form.heading(tr("reloadPolicy")); field(ConfigSchema.get("ammo.autoReload")); field(ConfigSchema.get("ammo.combatReload"));
-        segments("ammo.reloadTiming"); field(ConfigSchema.get("ammo.partialReload")); field(ConfigSchema.get("ammo.reloadThreshold"));
-        field(ConfigSchema.get("ammo.noAmmoBehavior")); form.heading(tr("ammo")); field(ConfigSchema.get("ammo.infinite"));
+        if (value("gun.reloadSpeedEnabled").getAsBoolean()) {
+            field(ConfigSchema.get("gun.reloadMinTicks")); field(ConfigSchema.get("gun.reloadMaxTicks"));
+        }
+        form.heading(tr("reloadPolicy")); field(ConfigSchema.get("ammo.autoReload"));
+        if (value("ammo.autoReload").getAsBoolean()) {
+            field(ConfigSchema.get("ammo.combatReload")); segments("ammo.reloadTiming");
+            if (value("ammo.reloadTiming").getAsString().equals("THRESHOLD")) field(ConfigSchema.get("ammo.reloadThreshold"));
+        }
+        field(ConfigSchema.get("ammo.partialReload"));
+        form.heading(tr("ammo")); field(ConfigSchema.get("ammo.infinite"));
         field(ConfigSchema.get("gun.disableIdleAnimation"));
-        field(ConfigSchema.get("ammo.defaultReserve")); form.heading(tr("finiteSources"));
-        segments("ammo.source"); segments("ammo.priority");
+        if (value("ammo.infinite").getAsBoolean()) return;
+        field(ConfigSchema.get("ammo.noAmmoBehavior")); form.heading(tr("finiteSources"));
+        segments("ammo.source");
+        if (value("ammo.source").getAsString().equals("MIXED")) segments("ammo.priority");
+        if (value("ammo.source").getAsString().equals("NPC_ITEMS")) return;
+        field(ConfigSchema.get("ammo.defaultReserve"));
         toggleNumber("ammo.killSupply", "ammo.killReward"); field(ConfigSchema.get("ammo.dropSupply"));
         form.heading(tr("reservePolicy"));
         field(ConfigSchema.get("ammo.reserveLimit")); field(ConfigSchema.get("ammo.minimumReserve"));
@@ -828,17 +859,24 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
             new EditorDialogs.Decision(Component.translatable("gui.cancel"), Kind.NORMAL, () -> {})));
     }
     private void updateControls() {
+        boolean idle = !busy() && dialogs.isEmpty(), ready = session.ready();
         for (Guard guard : guards) {
-            guard.widget.active = !busy() && dialogs.isEmpty() && session.ready() && guard.allowed.getAsBoolean();
-            guard.widget.setTooltip(!guard.widget.active && !guard.reason.isEmpty() ? Tooltip.create(Component.literal(guard.reason)) : enabledTooltips.get(guard.widget));
+            guard.widget.active = idle && ready && guard.allowed.getAsBoolean();
+            guard.widget.setTooltip(!guard.widget.active && guard.disabledTooltip != null ? guard.disabledTooltip : enabledTooltips.get(guard.widget));
         }
-        if (form != null) form.locked(busy() || !dialogs.isEmpty());
-        for (WeaponSlotButton slot : weaponButtons) slot.active = !busy() && dialogs.isEmpty();
-        if (save != null) save.active = !busy() && dialogs.isEmpty() && session.ready() && dirty() && (form == null || !form.invalid());
-        if (discard != null) discard.active = !busy() && dialogs.isEmpty() && (dirty() || form != null && form.invalid());
-        if (canvas != null) canvas.active = !busy() && dialogs.isEmpty();
-        if (previewButton != null) previewButton.setMessage(label(preview != null && preview.playing() ? "stopPreview" : "playOnce"));
+        if (form != null) form.locked(!idle);
+        for (WeaponSlotButton slot : weaponButtons) slot.active = idle;
+        boolean dirty = dirty(), invalid = form != null && form.invalid();
+        if (save != null) save.active = idle && ready && dirty && !invalid;
+        if (discard != null) discard.active = idle && (dirty || invalid);
+        if (canvas != null) canvas.active = idle;
+        if (previewButton != null) {
+            Component message = label(preview != null && preview.playing() ? "stopPreview" : "playOnce");
+            if (!previewButton.getMessage().equals(message)) previewButton.setMessage(message);
+        }
     }
+    // The editor paints its own background; Screen's 1.21 background blurs already drawn panels.
+    @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {}
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         rebuildNow();
         queuedTooltip = null; updateControls();
@@ -890,8 +928,6 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
         session.tick(extensionScreen == null && !busy() && !dirty() && dialogs.isEmpty() && (searchField == null || !searchField.isFocused()) && (form == null || !form.editing() && !form.invalid()));
         if (saveContinuation != null && --saveDelay <= 0) { Runnable next = saveContinuation; saveContinuation = null; next.run(); }
         else if (saving && !session.pending && saveContinuation == null) { saving = false; localError = GuiSupport.tr(session.status); }
-        if (form != null) form.tick();
-        if (searchField != null) searchField.tick();
         if (preview != null) preview.tick();
         if (!dialogs.isEmpty()) dialogs.peek().tick();
         else if (extensionScreen != null) extensionScreen.tick();
@@ -949,15 +985,15 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
         if (canvas != null && getFocused() == canvas) return canvas.mouseDragged(x, y, button, dx, dy);
         return super.mouseDragged(x, y, button, dx, dy);
     }
-    @Override public boolean mouseScrolled(double x, double y, double delta) {
-        if (!dialogs.isEmpty()) { dialogs.peek().mouseScrolled(x, y, delta); return true; }
+    @Override public boolean mouseScrolled(double x, double y, double horizontal, double delta) {
+        if (!dialogs.isEmpty()) { dialogs.peek().mouseScrolled(x, y, horizontal, delta); return true; }
         if (!busy() && !canvasExpanded && layout.sidebar.contains(x, y)) {
             navigationScroll = EditorLayout.clampScroll(navigationScroll - (int)(delta * 20), navigationHeight, layout.sidebar.height()); rebuild(); return true;
         }
         if (!busy() && extensionScreen != null && body().contains(x, y)) {
-            Box area = body(); extensionScreen.mouseScrolled(x - area.x(), y - area.y(), delta); return true;
+            Box area = body(); extensionScreen.mouseScrolled(x - area.x(), y - area.y(), horizontal, delta); return true;
         }
-        return busy() || super.mouseScrolled(x, y, delta);
+        return busy() || super.mouseScrolled(x, y, horizontal, delta);
     }
     @Override public void mouseMoved(double x, double y) {
         if (!dialogs.isEmpty()) { dialogs.peek().mouseMoved(x, y); return; }
@@ -991,7 +1027,7 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
     }
     @Override public void setTooltipForNextRenderPass(List<FormattedCharSequence> lines) { setTooltipForNextRenderPass(lines, DefaultTooltipPositioner.INSTANCE, false); }
     @Override public void setTooltipForNextRenderPass(Tooltip tooltip, ClientTooltipPositioner positioner, boolean force) { setTooltipForNextRenderPass(tooltip.toCharSequence(minecraft), positioner, force); }
-    @Override protected void setTooltipForNextRenderPass(Component text) { setTooltipForNextRenderPass(Tooltip.splitTooltip(minecraft, text)); }
+    @Override public void setTooltipForNextRenderPass(Component text) { setTooltipForNextRenderPass(Tooltip.splitTooltip(minecraft, text)); }
     private void returnAppearance() { if (!closed) minecraft.setScreen(new GuiNpcDisplay(npc)); }
     @Override public void onClose() {
         if (busy()) { localError = tr("waitForSave"); return; }
@@ -1005,6 +1041,11 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
             new EditorDialogs.Decision(label("discardAndReturn"), Kind.DANGER, this::returnAppearance),
             new EditorDialogs.Decision(label("continueEditing"), Kind.NORMAL, () -> {})));
     }
-    @Override public void removed() { if (!closed) { closed = true; if (preview != null) preview.dispose(); removeExtension(); for (Screen dialog : dialogs) dialog.removed(); dialogs.clear(); extensionDialog = null; session.close(); } super.removed(); }
+    @Override public void removed() {
+        if (!closed) { closed = true; if (preview != null) preview.dispose(); removeExtension(); for (Screen dialog : dialogs) dialog.removed(); dialogs.clear(); extensionDialog = null; session.close(); }
+        var window = minecraft.getWindow();
+        window.setGuiScale(window.calculateScale(minecraft.options.guiScale().get(), minecraft.isEnforceUnicode()));
+        super.removed();
+    }
     @Override public boolean isPauseScreen() { return false; }
 }

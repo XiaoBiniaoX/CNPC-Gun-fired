@@ -26,10 +26,10 @@ public final class BladePreviewEffects {
             kind = info.has("backend") ? info.get("backend").getAsString() : "";
             this.duration = Mth.clamp(duration, 1, 2400); delay = parameters.has("delay") ? Mth.clamp(parameters.get("delay").getAsInt(), 0, 100) : 0;
             count = parameters.has("count") ? Mth.clamp(parameters.get("count").getAsInt(), 1, 32) : kind.contains("rain") ? 18 : kind.contains("basic") ? 1 : 8;
-            int color = npc.getMainHandItem().getCapability(ItemSlashBlade.BLADESTATE).map(state -> state.getColorCode()).orElse(0x7799FF);
-            sword = new EntityAbstractSummonedSword(SlashBlade.RegistryEvents.SummonedSword, npc.level());
+            int color = mods.flammpfeil.slashblade.capability.slashblade.BladeStateAccess.of(npc.getMainHandItem()).map(state -> state.getColorCode()).orElse(0x7799FF);
+            sword = new EntityAbstractSummonedSword(mods.flammpfeil.slashblade.RegistryEvents.SummonedSword, npc.level());
             sword.setId(-2); sword.setColor(color); sword.setDamage(0); sword.setNoClip(true);
-            slash = new EntitySlashEffect(SlashBlade.RegistryEvents.SlashEffect, npc.level());
+            slash = new EntitySlashEffect(mods.flammpfeil.slashblade.RegistryEvents.SlashEffect, npc.level());
             slash.setId(-3); slash.setColor(color); slash.setDamage(0); slash.setMute(true); slash.setNoClip(true); slash.setRank(5); slash.setLifetime(12); slash.setBaseSize(0.5F);
         }
     }

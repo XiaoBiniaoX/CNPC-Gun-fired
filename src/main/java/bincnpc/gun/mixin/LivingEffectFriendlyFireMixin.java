@@ -15,7 +15,7 @@ public abstract class LivingEffectFriendlyFireMixin {
     @Inject(method = "addEffect(Lnet/minecraft/world/effect/MobEffectInstance;Lnet/minecraft/world/entity/Entity;)Z",
         at = @At("HEAD"), cancellable = true)
     private void cnpcgun$protectFromHarmfulEffect(MobEffectInstance effect, Entity source, CallbackInfoReturnable<Boolean> cir) {
-        if (effect != null && !effect.getEffect().isBeneficial() && FriendlyFire.isProtected(source, (Entity)(Object)this))
+        if (effect != null && !effect.getEffect().value().isBeneficial() && FriendlyFire.isProtected(source, (Entity)(Object)this))
             cir.setReturnValue(false);
     }
 }

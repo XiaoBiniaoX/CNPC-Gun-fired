@@ -38,9 +38,12 @@ public final class EditorDialogs {
         public final void rebuild() { rebuildPending = true; }
         private void rebuildNow() {
             if (!rebuildPending) return; rebuildPending = false;
+            rebuildWidgets();
+        }
+        @Override protected void rebuildWidgets() {
             List<FormMemory> memory = new ArrayList<>();
             for (var child : children()) if (child instanceof EditorForm form) memory.add(new FormMemory(form.scrollOffset(), form.invalidText()));
-            clearWidgets(); init(); int index = 0;
+            super.rebuildWidgets(); int index = 0;
             for (var child : children()) if (child instanceof EditorForm form && index < memory.size()) {
                 FormMemory saved = memory.get(index++); form.scrollTo(saved.scroll); form.restoreInvalidText(saved.invalid);
             }
@@ -50,6 +53,8 @@ public final class EditorDialogs {
             EditorButton button = addRenderableWidget(new EditorButton(box.x() + 10 + index * (w + 6), box.bottom() - 28, w, 20, label, kind, clicked));
             button.setTooltip(net.minecraft.client.gui.components.Tooltip.create(label)); return button;
         }
+        // Nested dialogs use the editor's dim layer without full-screen post processing.
+        @Override public void renderBackground(GuiGraphics g, int mouseX, int mouseY, float partialTick) {}
         @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
             rebuildNow();
             g.flush();
@@ -105,7 +110,6 @@ public final class EditorDialogs {
             });
             button(1, 2, Component.translatable("gui.cancel"), EditorButton.Kind.NORMAL, host::closeDialog);
         }
-        @Override public void tick() { super.tick(); form.tick(); }
     }
     private static final class Confirm extends Base {
         private final String message;
@@ -168,6 +172,5 @@ public final class EditorDialogs {
             });
             button(1, 2, Component.translatable("gui.cancel"), EditorButton.Kind.NORMAL, host::closeDialog);
         }
-        @Override public void tick() { super.tick(); form.tick(); }
     }
 }

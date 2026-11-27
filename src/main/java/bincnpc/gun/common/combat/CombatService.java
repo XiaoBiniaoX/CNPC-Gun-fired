@@ -199,7 +199,7 @@ public final class CombatService {
     public static Views.WeaponInfo weaponInfo(ItemStack stack, String forcedId) {
         if (stack == null || stack.isEmpty()) return null;
         WeaponAdapter adapter = AdapterRegistry.find(stack);
-        String registry = String.valueOf(net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem()));
+        String registry = String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()));
         String id = forcedId != null ? forcedId : adapter == null ? registry : AdapterRegistry.query(adapter, () -> adapter.weaponId(stack), registry);
         return new Views.WeaponInfo(id, adapter == null ? melee(stack) ? "MELEE" : "UNKNOWN" : adapter.domain(),
             registry, stack.getHoverName().getString(), adapter == null ? "" : adapter.id(), adapter != null || melee(stack));
@@ -359,7 +359,7 @@ public final class CombatService {
         return ctx.data.armory.switchTo(ctx, choice.slot());
     }
     private static String weaponKey(ItemStack stack, WeaponAdapter adapter) {
-        return adapter == null ? String.valueOf(net.minecraftforge.registries.ForgeRegistries.ITEMS.getKey(stack.getItem()))
+        return adapter == null ? String.valueOf(net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()))
             : adapter.id() + ":" + AdapterRegistry.query(adapter, () -> adapter.weaponId(stack), "");
     }
     private static boolean candidate(CombatContext ctx, int slot, boolean onlyMelee, boolean requireLoaded, String key) {

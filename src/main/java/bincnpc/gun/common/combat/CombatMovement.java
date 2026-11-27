@@ -6,7 +6,7 @@ import bincnpc.gun.slashblade.adapter.BladeAdapter;
 import net.minecraft.util.Mth;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.phys.Vec3;
-import net.minecraftforge.fml.ModList;
+import net.neoforged.fml.ModList;
 import noppes.npcs.entity.EntityNPCInterface;
 
 public final class CombatMovement {

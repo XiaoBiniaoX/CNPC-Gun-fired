@@ -21,7 +21,7 @@ public final class NpcData {
     public RuntimeState runtime = new RuntimeState();
     private CompoundTag preserved = new CompoundTag();
 
-    public void read(CompoundTag tag) {
+    public void read(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
         preserved = tag.copy();
         config.replace(new JsonObject());
         String raw = tag.getString("Config");
@@ -35,9 +35,9 @@ public final class NpcData {
                 CNPCGun.LOGGER.warn("Invalid CNPC Gun configuration retained for recovery: {}", e.getMessage());
             }
         }
-        armory.load(tag.getCompound("Armory"));
+        armory.load(tag.getCompound("Armory"), registries);
         ammo.load(tag.getCompound("Reserve"));
-        throwItems.load(tag.getCompound("Throwables"));
+        throwItems.load(tag.getCompound("Throwables"), registries);
         throwing.cancel();
         blade.reset();
         runtime = new RuntimeState();
@@ -46,12 +46,12 @@ public final class NpcData {
         if (tag.contains("NavigationModeBeforeCombat", net.minecraft.nbt.Tag.TAG_INT)) runtime.movement.priorNavigationMode = Math.max(-1, Math.min(7, tag.getInt("NavigationModeBeforeCombat")));
     }
 
-    public CompoundTag write() {
+    public CompoundTag write(net.minecraft.core.HolderLookup.Provider registries) {
         CompoundTag tag = preserved.copy();
         tag.putString("Config", SafeJson.GSON.toJson(config.snapshot()));
-        tag.put("Armory", armory.save());
+        tag.put("Armory", armory.save(registries));
         tag.put("Reserve", ammo.save());
-        tag.put("Throwables", throwItems.save());
+        tag.put("Throwables", throwItems.save(registries));
         tag.putBoolean("MeleeFallback", runtime.movement.meleeFallback);
         if (runtime.movement.priorNavigationMode >= 0) tag.putInt("NavigationModeBeforeCombat", runtime.movement.priorNavigationMode);
         else tag.remove("NavigationModeBeforeCombat");
