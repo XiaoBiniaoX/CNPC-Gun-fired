@@ -25,6 +25,7 @@ public final class RuntimeState {
     public bincnpc.gun.common.combat.CombatDecisions.Advice decisionAdvice;
     public long editorUntil, nextDropScan;
     public boolean restoreSupplies = true, editorPaused;
+    public boolean combatDelegated, adapterEquipped;
     public float shotYawOffset, shotPitchOffset;
     public String animationSummary = "";
     public int burstRemaining, shotStreak, reloadTargetTicks, shotInterval, lastShotInterval;

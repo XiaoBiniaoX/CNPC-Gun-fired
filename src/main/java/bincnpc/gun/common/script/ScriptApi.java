@@ -144,6 +144,7 @@ public final class ScriptApi {
         public Result setBurstCooldown(int ticks) { return parent.setConfig("gun.burstCooldown", ticks); }
         public Result setAiming(boolean aim) {
             CombatContext ctx = parent.context(); if (ctx == null) return parent.unavailable();
+            if (ctx.runtime.combatDelegated) return Result.fail("BUSY");
             if (!(ctx.runtime.adapter instanceof GunAdapter adapter)) return Result.fail("NO_COMPATIBLE_WEAPON");
             Result result = AdapterRegistry.call(adapter, () -> adapter.aim(ctx, aim));
             if (result.ok) ctx.runtime.aiming = aim; return result;

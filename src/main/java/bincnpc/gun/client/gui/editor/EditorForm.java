@@ -23,6 +23,8 @@ public final class EditorForm extends AbstractWidget {
     private AbstractWidget focusedControl;
     private int scroll, totalHeight;
     private boolean locked, compactSlots;
+    private boolean layoutDirty = true;
+    private EditorLayout.Box layoutBounds;
     private static final int ROW = 30;
     private final class Field {
         final Parameter parameter;
@@ -33,6 +35,8 @@ public final class EditorForm extends AbstractWidget {
         EditorLayout.Box box;
         JsonElement value;
         boolean invalid, segmented, combined, flagValue;
+        String tooltipText = "";
+        Tooltip tooltip;
         Field(String heading) { this.heading = heading; parameter = null; available = () -> true; reason = ""; }
         Field(Parameter parameter, JsonElement value, BooleanSupplier available, String reason, Consumer<JsonElement> changed) {
             this.heading = ""; this.parameter = parameter; this.value = value.deepCopy(); this.available = available; this.reason = reason;
@@ -98,11 +102,11 @@ public final class EditorForm extends AbstractWidget {
         super(box.x(), box.y(), box.width(), box.height(), Component.translatable("cnpcgun.gui.parameters"));
         this.font = font; this.picker = picker;
     }
-    public EditorForm heading(String title) { fields.add(new Field(title)); layout(); return this; }
-    public EditorForm compactSlots() { compactSlots = true; layout(); return this; }
+    public EditorForm heading(String title) { fields.add(new Field(title)); layoutDirty = true; return this; }
+    public EditorForm compactSlots() { compactSlots = true; layoutDirty = true; return this; }
     public EditorForm field(Parameter parameter, JsonElement initial, BooleanSupplier available, String reason, Consumer<JsonElement> changed) {
         if (initial == null || initial.isJsonNull()) initial = bincnpc.gun.common.api.SafeJson.copy(parameter.defaultValue);
-        fields.add(new Field(parameter, initial, available, reason, changed)); layout(); return this;
+        fields.add(new Field(parameter, initial, available, reason, changed)); layoutDirty = true; return this;
     }
     public EditorForm field(Parameter parameter, JsonElement initial, Consumer<JsonElement> changed) { return field(parameter, initial, () -> true, "", changed); }
     public EditorForm segments(Parameter parameter, JsonElement initial, BooleanSupplier available, String reason, Consumer<JsonElement> changed) {
@@ -115,7 +119,7 @@ public final class EditorForm extends AbstractWidget {
             button.setTooltip(Tooltip.create(Component.literal(GuiSupport.tr((parameter.id.startsWith("throw.") ? "cnpcgun.editor.throw.option." : "cnpcgun.editor.option.") + id.toLowerCase(Locale.ROOT)))));
             field.controls.add(button);
         }
-        field.updateLabel(); fields.add(field); layout(); return this;
+        field.updateLabel(); fields.add(field); layoutDirty = true; return this;
     }
     public EditorForm toggleNumber(Parameter flag, JsonElement enabled, Parameter number, JsonElement initial, BooleanSupplier available,
                                    String reason, Consumer<JsonElement> flagChanged, Consumer<JsonElement> numberChanged) {
@@ -123,14 +127,14 @@ public final class EditorForm extends AbstractWidget {
         EditorButton toggle = new EditorButton(0, 0, 28, 20, Component.empty(), EditorButton.Kind.NORMAL, () -> {
             field.flagValue = !field.flagValue; flagChanged.accept(new JsonPrimitive(field.flagValue)); field.updateLabel();
         }); toggle.setTooltip(Tooltip.create(Component.translatable(flag.label)));
-        field.controls.add(0, toggle); field.updateLabel(); fields.add(field); layout(); return this;
+        field.controls.add(0, toggle); field.updateLabel(); fields.add(field); layoutDirty = true; return this;
     }
     private boolean numberEditable(Field field) {
         return !field.combined || field.flagValue || ConfigSchema.isGunSetting(field.parameter.id) || field.parameter.id.startsWith("weapon.");
     }
     public boolean invalid() { return fields.stream().anyMatch(field -> field.invalid && numberEditable(field)); }
     public boolean editing() { return isFocused() && focusedControl instanceof EditorTextField; }
-    public int scrollOffset() { return scroll; }
+    public int scrollOffset() { layout(); return scroll; }
     public Map<String, List<String>> invalidText() {
         Map<String, List<String>> raw = new HashMap<>();
         for (Field field : fields) if (field.parameter != null && field.invalid && numberEditable(field))
@@ -143,7 +147,11 @@ public final class EditorForm extends AbstractWidget {
             for (AbstractWidget control : field.controls) if (control instanceof EditorTextField input && i < text.size()) input.setValue(text.get(i++));
         }
     }
-    public void scrollTo(int position) { scroll = EditorLayout.clampScroll(position, totalHeight, height - 8); layout(); }
+    public void scrollTo(int position) {
+        layout();
+        int next = EditorLayout.clampScroll(position, totalHeight, height - 8);
+        if (scroll != next) { scroll = next; layoutDirty = true; layout(); }
+    }
     public void locked(boolean locked) { this.locked = locked; }
     public void tick() { for (Field field : fields) for (AbstractWidget control : field.controls) if (control instanceof EditorTextField input) input.tick(); }
     private static String valueLabel(Parameter p, JsonElement value) {
@@ -188,9 +196,12 @@ public final class EditorForm extends AbstractWidget {
         return compactSlots && id.startsWith("weapon.slot") ? GuiSupport.tr("cnpcgun.editor.slot." + id.substring(id.lastIndexOf('.') + 1)) : GuiSupport.tr(field.parameter.label);
     }
     private void layout() {
+        EditorLayout.Box bounds = new EditorLayout.Box(getX(), getY(), width, height);
+        if (!layoutDirty && bounds.equals(layoutBounds)) return;
+        layoutBounds = bounds; layoutDirty = false;
         List<EditorLayout.FormField> entries = fields.stream().map(field -> new EditorLayout.FormField(field.combined ? 1 : field.controls.size(),
             field.combined || !field.controls.isEmpty() && field.controls.get(0) instanceof EditorTextField)).toList();
-        EditorLayout.FormGrid grid = EditorLayout.formGrid(new EditorLayout.Box(getX(), getY(), width, height), entries, compactSlots, scroll);
+        EditorLayout.FormGrid grid = EditorLayout.formGrid(bounds, entries, compactSlots, scroll);
         for (int n = 0; n < fields.size(); n++) {
             Field field = fields.get(n); EditorLayout.FormCell cell = grid.cells().get(n); field.box = cell.row();
             if (field.segmented) {
@@ -253,7 +264,7 @@ public final class EditorForm extends AbstractWidget {
             int top = getY() + 4 + (track - thumb) * scroll / Math.max(1, totalHeight - track);
             g.fill(getX() + width - 4, top, getX() + width - 2, top + thumb, EditorStyle.MUTED);
         }
-        setTooltip(null);
+        Tooltip hoveredTooltip = null;
         if (isHovered) {
             for (Field field : fields) if (field.parameter != null && inViewport(field) && field.box.contains(mouseX, mouseY)
                 && (field.controls.size() > 1 && mouseY < field.box.y() + 20 || mouseX < field.controls.get(0).getX() - 4 || !field.available.getAsBoolean())) {
@@ -264,10 +275,16 @@ public final class EditorForm extends AbstractWidget {
                 int labelWidth = field.segmented ? field.box.width() - 8 : components ? field.box.width() / 2 - 8
                     : field.controls.get(0).getX() - field.box.x() - 10;
                 int hintWidth = components ? field.box.width() / 2 - 4 : labelWidth;
-                if (Set.of("gun.prefire", "weapon.returnPrimary", "combat.disablePlayerAnimation", "gun.predictiveAim").contains(field.parameter.id) || font.width(label) > labelWidth || !field.segmented && font.width(description) > hintWidth || !field.available.getAsBoolean())
-                    setTooltip(Tooltip.create(Component.literal(label + (description.isEmpty() ? "" : "\n" + description))));
+                if (Set.of("gun.prefire", "weapon.returnPrimary", "combat.disablePlayerAnimation", "gun.predictiveAim").contains(field.parameter.id) || font.width(label) > labelWidth || !field.segmented && font.width(description) > hintWidth || !field.available.getAsBoolean()) {
+                    String text = label + (description.isEmpty() ? "" : "\n" + description);
+                    if (field.tooltip == null || !field.tooltipText.equals(text)) {
+                        field.tooltipText = text; field.tooltip = Tooltip.create(Component.literal(text));
+                    }
+                    hoveredTooltip = field.tooltip;
+                }
             }
         }
+        setTooltip(hoveredTooltip);
     }
     private void focus(AbstractWidget chosen) {
         if (focusedControl != null) focusedControl.setFocused(false);
@@ -292,6 +309,7 @@ public final class EditorForm extends AbstractWidget {
     @Override public boolean keyPressed(int key, int scan, int modifiers) {
         if (locked) return false;
         if (key == GLFW.GLFW_KEY_TAB && isFocused()) {
+            layout();
             List<AbstractWidget> controls = new ArrayList<>();
             for (Field field : fields) if (field.parameter != null && field.available.getAsBoolean()) controls.addAll(field.controls);
             int index = controls.indexOf(focusedControl), next = index + ((modifiers & GLFW.GLFW_MOD_SHIFT) != 0 ? -1 : 1);

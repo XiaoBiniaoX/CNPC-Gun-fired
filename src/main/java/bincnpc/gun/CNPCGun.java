@@ -20,11 +20,12 @@ import noppes.npcs.entity.EntityNPCInterface;
 @Mod(CNPCGun.MOD_ID)
 public final class CNPCGun {
     public static final String MOD_ID = "cnpcgun";
-    public static final String VERSION = "1.2.5";
+    public static final String VERSION = "1.3.0";
     public static final String API_VERSION = "1";
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public CNPCGun() {
+        net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext.get().getModEventBus().addListener(this::setup);
         GunNetwork.init();
         MinecraftForge.EVENT_BUS.addListener(this::serverStarted);
         MinecraftForge.EVENT_BUS.addListener(this::tick);
@@ -34,6 +35,10 @@ public final class CNPCGun {
         MinecraftForge.EVENT_BUS.addListener(this::logout);
         MinecraftForge.EVENT_BUS.addListener(this::tracking);
         MinecraftForge.EVENT_BUS.addListener(this::serverTick);
+    }
+
+    private void setup(net.minecraftforge.fml.event.lifecycle.FMLCommonSetupEvent event) {
+        event.enqueueWork(bincnpc.gun.compat.epicfight.EpicFightCompat::setup);
     }
 
     private void logout(PlayerEvent.PlayerLoggedOutEvent event) {

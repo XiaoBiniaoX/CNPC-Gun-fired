@@ -4,8 +4,8 @@ license="GPLv3"
 
 [[mods]]
 modId="cnpcgun"
-version="1.2.5"
-displayName="CNPC-Gun for 1.20.1 V1.2.5"
+version="1.3.0"
+displayName="CNPC-Gun for 1.20.1 V1.3.0"
 authors="XiaoBiniaoX"
 description='''CustomNPCs 枪械与拔刀剑控制扩展，提供六槽武器切换、动态动作库、条件连招及统一脚本 API。'''
 
@@ -41,6 +41,20 @@ side="BOTH"
 modId="playeranimator"
 mandatory=true
 versionRange="[1.0.2-rc1+1.20,)"
+ordering="AFTER"
+side="BOTH"
+
+[[dependencies.cnpcgun]]
+modId="cnpcseriousanim"
+mandatory=false
+versionRange="[2.0.0,)"
+ordering="AFTER"
+side="CLIENT"
+
+[[dependencies.cnpcgun]]
+modId="cnpcefaddon"
+mandatory=false
+versionRange="[2.10.0,)"
 ordering="AFTER"
 side="BOTH"
 

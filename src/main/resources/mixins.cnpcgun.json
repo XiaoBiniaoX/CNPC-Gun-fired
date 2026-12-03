@@ -13,6 +13,6 @@
     "compat.TaczFriendlyFireMixin", "compat.CgmFriendlyFireMixin", "compat.ArtificeFriendlyFireMixin", "compat.SuperbFriendlyFireMixin", "compat.SuperbThrowableFriendlyFireMixin", "compat.SuperbDamageFriendlyFireMixin",
     "compat.LrStunFriendlyFireMixin", "compat.LrSplashFriendlyFireMixin", "compat.LrCloudFriendlyFireMixin"
   ],
-  "client": ["NpcRangeGuiMixin", "NpcAggroGuiMixin", "GuiNpcMenuMixin", "NpcAnimationMixin", "GunIdlePoseMixin", "compat.BladeLayerPoseMixin", "compat.TaczAnimationAccess", "compat.TaczPoseMixin"],
+  "client": ["NpcRangeGuiMixin", "NpcAggroGuiMixin", "GuiNpcMenuMixin", "NpcAnimationMixin", "GunIdlePoseMixin", "compat.NpcHandScaleMixin", "compat.BladeLayerPoseMixin", "compat.TaczAnimationAccess", "compat.TaczPoseMixin", "compat.SeriousGunPoseMixin"],
   "injectors": {"defaultRequire": 1}
 }

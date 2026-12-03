@@ -44,7 +44,7 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
         net.minecraft.resources.ResourceLocation id() { return new net.minecraft.resources.ResourceLocation("cnpcgun", name().toLowerCase(Locale.ROOT)); }
         Group(String key, Page... pages) { this.key = key; this.pages = pages; }
     }
-    private record Guard(AbstractWidget widget, BooleanSupplier allowed, String reason) {}
+    private record Guard(AbstractWidget widget, BooleanSupplier allowed, Tooltip disabledTooltip) {}
     private record Text(String text, int x, int y, int width, int color) {}
     private record SaveStep(Operation operation, JsonObject payload, Runnable acknowledged) {}
     private static final class ActionEdit {
@@ -165,7 +165,7 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
     }
     private EditorButton guardedButton(Box box, Component title, Kind kind, BooleanSupplier allowed, String reason, Runnable clicked) {
         EditorButton button = button(box, title, kind, clicked);
-        guards.add(new Guard(button, allowed, reason)); return button;
+        guards.add(new Guard(button, allowed, reason.isEmpty() ? null : Tooltip.create(Component.literal(reason)))); return button;
     }
     private void rebuild() { rebuildPending = true; }
     private void rebuildNow() { if (rebuildPending) { rebuildPending = false; clearWidgets(); init(); } }
@@ -828,16 +828,21 @@ public final class GuiWeapons extends Screen implements EditorDialogs.Host {
             new EditorDialogs.Decision(Component.translatable("gui.cancel"), Kind.NORMAL, () -> {})));
     }
     private void updateControls() {
+        boolean idle = !busy() && dialogs.isEmpty(), ready = session.ready();
         for (Guard guard : guards) {
-            guard.widget.active = !busy() && dialogs.isEmpty() && session.ready() && guard.allowed.getAsBoolean();
-            guard.widget.setTooltip(!guard.widget.active && !guard.reason.isEmpty() ? Tooltip.create(Component.literal(guard.reason)) : enabledTooltips.get(guard.widget));
+            guard.widget.active = idle && ready && guard.allowed.getAsBoolean();
+            guard.widget.setTooltip(!guard.widget.active && guard.disabledTooltip != null ? guard.disabledTooltip : enabledTooltips.get(guard.widget));
         }
-        if (form != null) form.locked(busy() || !dialogs.isEmpty());
-        for (WeaponSlotButton slot : weaponButtons) slot.active = !busy() && dialogs.isEmpty();
-        if (save != null) save.active = !busy() && dialogs.isEmpty() && session.ready() && dirty() && (form == null || !form.invalid());
-        if (discard != null) discard.active = !busy() && dialogs.isEmpty() && (dirty() || form != null && form.invalid());
-        if (canvas != null) canvas.active = !busy() && dialogs.isEmpty();
-        if (previewButton != null) previewButton.setMessage(label(preview != null && preview.playing() ? "stopPreview" : "playOnce"));
+        if (form != null) form.locked(!idle);
+        for (WeaponSlotButton slot : weaponButtons) slot.active = idle;
+        boolean dirty = dirty(), invalid = form != null && form.invalid();
+        if (save != null) save.active = idle && ready && dirty && !invalid;
+        if (discard != null) discard.active = idle && (dirty || invalid);
+        if (canvas != null) canvas.active = idle;
+        if (previewButton != null) {
+            Component message = label(preview != null && preview.playing() ? "stopPreview" : "playOnce");
+            if (!previewButton.getMessage().equals(message)) previewButton.setMessage(message);
+        }
     }
     @Override public void render(GuiGraphics g, int mouseX, int mouseY, float partialTick) {
         rebuildNow();

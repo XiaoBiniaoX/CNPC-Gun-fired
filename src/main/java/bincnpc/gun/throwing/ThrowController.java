@@ -151,11 +151,11 @@ public final class ThrowController {
     private static boolean beginWindup(CombatContext ctx) {
         Scheduler scheduler = ctx.runtime.scheduler;
         if (ctx.runtime.adapter instanceof bincnpc.gun.slashblade.adapter.BladeAdapter)
-            return ctx.data.blade.suspendForThrow(ctx).ok;
-        if (scheduler.busy(ctx.now) && !scheduler.channel.equals("RELOAD")) {
-            if (!scheduler.channel.equals("GUN") || !scheduler.interruptible) return false;
-            scheduler.release();
-        }
+            return bincnpc.gun.compat.epicfight.EpicFightCompat.acquire(ctx) && ctx.data.blade.suspendForThrow(ctx).ok;
+        if (scheduler.busy(ctx.now) && !scheduler.channel.equals("RELOAD")
+                && (!scheduler.channel.equals("GUN") || !scheduler.interruptible)) return false;
+        if (!bincnpc.gun.compat.epicfight.EpicFightCompat.acquire(ctx)) return false;
+        if (scheduler.busy(ctx.now) && scheduler.channel.equals("GUN")) scheduler.release();
         if (ctx.runtime.adapter instanceof GunAdapter gun) AdapterRegistry.run(gun, () -> gun.stopFire(ctx));
         return true;
     }
@@ -213,6 +213,9 @@ public final class ThrowController {
                     if (ctx.runtime.shotInterval > 0 || scheduler.busy(ctx.now)
                             && (!scheduler.channel.equals("GUN") || !scheduler.interruptible)) {
                         unavailable = "firing action cannot be interrupted"; projectile.discard(); retryAt[slot] = ctx.now + 2; continue;
+                    }
+                    if (!bincnpc.gun.compat.epicfight.EpicFightCompat.acquire(ctx)) {
+                        projectile.discard(); retryAt[slot] = ctx.now + 2; continue;
                     }
                     p.reserved = true;
                 }
@@ -343,7 +346,7 @@ public final class ThrowController {
     }
     /** Tail of NPC aiStep: navigation cannot replace the fixed, collision-aware 0.02 block backstep. */
     public void afterAi(CombatContext ctx) {
-        if (!CombatService.serverThread(ctx.npc) || !movementLocked() || !CombatService.validNpc(ctx.npc) || lastBackstep == ctx.now) return;
+        if (!CombatService.serverThread(ctx.npc) || ctx.runtime.combatDelegated || !movementLocked() || !CombatService.validNpc(ctx.npc) || lastBackstep == ctx.now) return;
         lastBackstep = ctx.now; hold(ctx);
         if (pending == null || !pending.winding()) return;
         Vec3 away = ctx.npc.position().subtract(CollisionSnapshot.vector(pending.aim));

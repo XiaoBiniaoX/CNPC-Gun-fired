@@ -10,6 +10,7 @@ import dev.kosmx.playerAnim.api.layered.ModifierLayer;
 import dev.kosmx.playerAnim.api.layered.modifier.SpeedModifier;
 import dev.kosmx.playerAnim.core.impl.AnimationProcessor;
 import dev.kosmx.playerAnim.core.util.Vec3f;
+import dev.kosmx.playerAnim.impl.IAnimatedPlayer;
 import java.lang.ref.WeakReference;
 import java.util.*;
 import net.minecraft.client.Minecraft;
@@ -21,6 +22,8 @@ import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.ModList;
+import noppes.npcs.api.constants.AnimationType;
+import noppes.npcs.entity.EntityCustomNpc;
 import noppes.npcs.entity.EntityNPCInterface;
 
 /** Client presentation only. All attack execution and resource costs stay on the server. */
@@ -41,7 +44,7 @@ public final class NpcAnimations {
     public static void receive(GunNetwork.Animation packet) {
         var level = Minecraft.getInstance().level;
         if (level == null || !(level.getEntity(packet.entityId()) instanceof EntityNPCInterface npc) || !npc.getUUID().equals(packet.npcId())) return;
-        if (packet.pose().equals("STATE_DISABLED")) { ANIMATIONS.remove(npc); return; }
+        if (packet.pose().equals("STATE_DISABLED") || bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(npc)) { ANIMATIONS.remove(npc); return; }
         WeaponAnimation animation = ANIMATIONS.computeIfAbsent(npc, WeaponAnimation::new);
         if (packet.pose().equals("STATE") || packet.pose().equals("STATE_IDLE")) {
             animation.state(packet.domain(), packet.aiming(), packet.pose().equals("STATE_IDLE"));
@@ -58,11 +61,13 @@ public final class NpcAnimations {
         Iterator<Map.Entry<EntityNPCInterface, WeaponAnimation>> iterator = ANIMATIONS.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<EntityNPCInterface, WeaponAnimation> item = iterator.next();
-            if (item.getKey().isRemoved() || !item.getKey().isAlive() || item.getKey().level() != Minecraft.getInstance().level) iterator.remove();
+            if (item.getKey().isRemoved() || !item.getKey().isAlive() || item.getKey().level() != Minecraft.getInstance().level
+                    || bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(item.getKey())) iterator.remove();
             else item.getValue().processor.tick();
         }
     }
     public static void apply(EntityNPCInterface npc, HumanoidModel<?> model, float partialTick) {
+        if (bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(npc)) { ANIMATIONS.remove(npc); restore(model); return; }
         WeaponAnimation animation = ANIMATIONS.get(npc); if (animation == null || !animation.processor.isActive()) return;
         restore(model);
         List<PartPose> saved = new ArrayList<>();
@@ -80,11 +85,27 @@ public final class NpcAnimations {
             player.rightPants.copyFrom(player.rightLeg); player.leftPants.copyFrom(player.leftLeg);
         }
     }
-    public static void restore(EntityModel<?> model) { if (model instanceof HumanoidModel<?> humanoid) { List<PartPose> saved = SAVED_POSES.remove(humanoid); if (saved != null) saved.forEach(PartPose::restore); } }
-    public static boolean nativeRoot(EntityNPCInterface npc) { WeaponAnimation animation = ANIMATIONS.get(npc); return animation != null && animation.nativeActive(); }
-    public static boolean nativeGun(EntityNPCInterface npc) { WeaponAnimation animation = ANIMATIONS.get(npc); return animation != null && animation.gunAnimation() != null; }
-    public static boolean idleGun(EntityNPCInterface npc) { WeaponAnimation animation = ANIMATIONS.get(npc); return animation != null && animation.summaryAge < 45 && animation.idleGun(); }
+    public static void restore(Model model) { if (model instanceof HumanoidModel<?> humanoid) { List<PartPose> saved = SAVED_POSES.remove(humanoid); if (saved != null) saved.forEach(PartPose::restore); } }
+    public static boolean nativeRoot(EntityNPCInterface npc) { WeaponAnimation animation = ANIMATIONS.get(npc); return animation != null && !bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(npc) && animation.nativeActive(); }
+    public static boolean nativeGun(EntityNPCInterface npc) { WeaponAnimation animation = ANIMATIONS.get(npc); return animation != null && !bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(npc) && animation.gunAnimation() != null; }
+    public static boolean idleGun(EntityNPCInterface npc) { WeaponAnimation animation = ANIMATIONS.get(npc); return animation != null && !bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(npc) && animation.summaryAge < 45 && animation.idleGun(); }
+    /** Includes fallback clips and deliberate idle suppression; disabled packets remove ownership. */
+    public static boolean gunPose(EntityNPCInterface npc) {
+        WeaponAnimation animation = ANIMATIONS.get(npc);
+        return animation != null && !bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(npc) && animation.domain.equals("GUN") && animation.summaryAge < 45;
+    }
+    /** Match Serious Animations 2.0's render eligibility before deferring TaCZ's early pose. */
+    public static boolean seriousGunPose(EntityNPCInterface npc) {
+        if (!ModList.get().isLoaded("cnpcseriousanim") || !(npc instanceof EntityCustomNpc) || npc.isSleeping()) return false;
+        if (ModList.get().isLoaded("cnpccombat") && npc instanceof IAnimatedPlayer animated) {
+            var animation = animated.playerAnimator_getAnimation();
+            if (animation != null && animation.isActive()) return false;
+        }
+        int pose = npc.currentAnimation;
+        return pose == AnimationType.NONE || pose == AnimationType.CROUCH || pose == AnimationType.WALK || pose == AnimationType.IDLE;
+    }
     public static void root(EntityNPCInterface npc, PoseStack pose, float partialTick) {
+        if (bincnpc.gun.compat.epicfight.EpicFightCompat.suppressAnimation(npc)) return;
         WeaponAnimation animation = ANIMATIONS.get(npc); if (animation == null || !animation.nativeActive()) return;
         animation.processor.setTickDelta(partialTick);
         Vec3f position = animation.processor.get3DTransform("body", TransformType.POSITION, Vec3f.ZERO);

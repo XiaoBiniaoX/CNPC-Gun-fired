@@ -22,7 +22,7 @@ public final class BladeController {
     public void reset() { graph = null; node = null; finishing.clear(); nextDecision = 0; }
 
     public JsonObject state(CombatContext ctx) {
-        return ctx.runtime.adapter instanceof BladeAdapter adapter
+        return !ctx.runtime.combatDelegated && ctx.runtime.adapter instanceof BladeAdapter adapter
             ? AdapterRegistry.query(adapter, () -> adapter.state(ctx), new JsonObject()) : new JsonObject();
     }
     public Result suspendForThrow(CombatContext ctx) {
@@ -51,6 +51,7 @@ public final class BladeController {
 
     public Result execute(CombatContext ctx, String id, JsonObject input) {
         if (ctx == null || id == null) return Result.fail("INVALID_ARGUMENT");
+        if (ctx.runtime.combatDelegated) return Result.fail("BUSY");
         if (input == null) input = new JsonObject();
         if (!CombatService.serverThread(ctx.npc) || !CombatService.validNpc(ctx.npc) || ctx.runtime.editorPaused) return Result.fail("PERMISSION_DENIED");
         if (ctx.data.throwing.blocksAttack(ctx.now)) return Result.fail("BUSY");
@@ -145,6 +146,7 @@ public final class BladeController {
     }
 
     public void tick(CombatContext ctx) {
+        if (ctx.runtime.combatDelegated) return;
         Iterator<Map.Entry<String, Long>> iterator = finishing.entrySet().iterator();
         while (iterator.hasNext()) {
             Map.Entry<String, Long> entry = iterator.next();
@@ -244,6 +246,7 @@ public final class BladeController {
         } catch (IllegalArgumentException | IllegalStateException e) { return Result.fail("INVALID_ARGUMENT", e.getMessage()); }
     }
     public Result startCombo(CombatContext ctx, String id) {
+        if (ctx.runtime.combatDelegated) return Result.fail("BUSY");
         if (ctx.data.throwing.blocksAttack(ctx.now)) return Result.fail("BUSY");
         if (!(ctx.runtime.adapter instanceof BladeAdapter)) return Result.fail("NO_COMPATIBLE_WEAPON");
         if (graph != null || ctx.runtime.scheduler.busy(ctx.now)) return Result.fail("BUSY");

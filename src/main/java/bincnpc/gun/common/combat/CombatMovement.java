@@ -12,12 +12,12 @@ import noppes.npcs.entity.EntityNPCInterface;
 public final class CombatMovement {
     private CombatMovement() {}
     private static boolean owns(CombatContext ctx) {
-        return ctx.runtime.adapter instanceof GunAdapter || ctx.runtime.adapter instanceof BladeAdapter || ctx.runtime.movement.meleeFallback || ctx.data.throwing.movementLocked();
+        return !ctx.runtime.combatDelegated && (ctx.runtime.adapter instanceof GunAdapter || ctx.runtime.adapter instanceof BladeAdapter || ctx.runtime.movement.meleeFallback || ctx.data.throwing.movementLocked());
     }
     public static boolean enhanced(EntityNPCInterface npc) {
         if (!CombatService.serverThread(npc) || !(npc instanceof NpcAccess)) return false;
         var state = CombatService.data(npc);
-        return state.config.bool("combat.pathfinding") && state.config.bool("combat.enabled") && !state.runtime.editorPaused
+        return !state.runtime.combatDelegated && state.config.bool("combat.pathfinding") && state.config.bool("combat.enabled") && !state.runtime.editorPaused
             && CombatService.validTarget(npc, npc.getTarget())
             && (state.runtime.adapter instanceof GunAdapter || state.runtime.adapter instanceof BladeAdapter || state.runtime.movement.meleeFallback || state.throwing.movementLocked());
     }
@@ -31,7 +31,7 @@ public final class CombatMovement {
         return Mth.clamp(Math.max(ctx.config.number("weapon.meleeDistance"), ctx.npc.stats.melee.getRange()), 0.5, 32);
     }
     public static void chase(CombatContext ctx) {
-        if (!ctx.data.throwing.movementLocked() && ctx.validTarget()) ctx.npc.getNavigation().moveTo(ctx.target, 1.15);
+        if (!ctx.runtime.combatDelegated && !ctx.data.throwing.movementLocked() && ctx.validTarget()) ctx.npc.getNavigation().moveTo(ctx.target, 1.15);
     }
     public static void tick(CombatContext ctx) {
         if (!owns(ctx) || !ctx.validTarget() || !ctx.runtime.command.equals("AUTO") || ctx.data.throwing.movementLocked()) return;
@@ -63,7 +63,7 @@ public final class CombatMovement {
         }
     }
     public static void melee(CombatContext ctx) {
-        if (!ctx.runtime.movement.meleeFallback || !ctx.validTarget() || !ctx.runtime.command.equals("AUTO") || ctx.runtime.scheduler.busy(ctx.now) || ctx.data.throwing.blocksAttack(ctx.now)) return;
+        if (ctx.runtime.combatDelegated || !ctx.runtime.movement.meleeFallback || !ctx.validTarget() || !ctx.runtime.command.equals("AUTO") || ctx.runtime.scheduler.busy(ctx.now) || ctx.data.throwing.blocksAttack(ctx.now)) return;
         if (ctx.distance > meleeReach(ctx)) { chase(ctx); return; }
         if (ctx.now < ctx.runtime.movement.nextMelee || !ctx.npc.getSensing().hasLineOfSight(ctx.target)) return;
         ctx.runtime.movement.nextMelee = ctx.now + Math.max(4, ctx.npc.stats.melee.getDelay());

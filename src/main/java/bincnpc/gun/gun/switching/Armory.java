@@ -2,6 +2,7 @@ package bincnpc.gun.gun.switching;
 
 import bincnpc.gun.common.api.Result;
 import bincnpc.gun.common.combat.*;
+import bincnpc.gun.compat.epicfight.EpicFightCompat;
 import net.minecraft.nbt.*;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
@@ -44,6 +45,7 @@ public final class Armory {
         if (ctx.now < ctx.runtime.nextSwitch) return Result.fail("COOLDOWN");
         ItemStack next = slots[index];
         if (next.isEmpty()) return Result.fail("NO_WEAPON");
+        if (!EpicFightCompat.beforeEquip(ctx, next)) return Result.fail("BUSY");
         Result lock = ctx.runtime.scheduler.acquire("SWITCH", "slot:" + index, ctx.now, 4, false, false);
         if (!lock.ok) return lock;
         ItemStack current = get(ctx.npc, active);
@@ -58,6 +60,7 @@ public final class Armory {
         ctx.data.config.revision++;
         ctx.runtime.nextSwitch = ctx.now + ctx.config.integer("weapon.switchCooldown");
         ctx.runtime.fireStopped = false; ctx.runtime.noAmmoRetry = 0; ctx.runtime.command = "AUTO";
+        EpicFightCompat.afterEquip(ctx.npc);
         return Result.success("slot:" + index);
     }
 
@@ -69,6 +72,7 @@ public final class Armory {
         ItemStack incoming = player.getInventory().getItem(inventorySlot);
         if (incoming.is(noppes.npcs.CustomItems.wand)) return Result.fail("INVALID_ARGUMENT");
         if (slot == active) {
+            if (!EpicFightCompat.beforeEquip(ctx, incoming)) return Result.fail("BUSY");
             Result lock = ctx.runtime.scheduler.acquire("SWITCH", "exchange", ctx.now, 4, false, false);
             if (!lock.ok) return lock;
         }
@@ -81,6 +85,7 @@ public final class Armory {
         player.inventoryMenu.broadcastChanges();
         ctx.npc.updateClient = true; ctx.npc.updateAI = true; ctx.config.revision++;
         ctx.runtime.noAmmoRetry = 0;
+        if (slot == active) EpicFightCompat.afterEquip(ctx.npc);
         return Result.success();
     }
 
@@ -98,12 +103,14 @@ public final class Armory {
         if (slot < 0 || slot >= SIZE || canonical == null || canonical.isEmpty() || canonical.is(noppes.npcs.CustomItems.wand)) return Result.fail("INVALID_ARGUMENT");
         if (ctx.runtime.scheduler.busy(ctx.now) || ctx.data.throwing.blocksAttack(ctx.now)) return Result.fail("BUSY");
         ItemStack incoming = canonical.copy(); incoming.setCount(1);
+        if (slot == active && !EpicFightCompat.beforeEquip(ctx, incoming)) return Result.fail("BUSY");
         ItemStack old = get(ctx.npc, slot);
         if (slot == active) ctx.npc.inventory.setRightHand(NpcAPI.Instance().getIItemStack(incoming));
         else slots[slot] = incoming;
         if (!old.isEmpty() && !player.getInventory().add(old)) player.drop(old, false);
         player.getInventory().setChanged(); player.inventoryMenu.broadcastChanges();
         ctx.npc.updateClient = true; ctx.npc.updateAI = true; ctx.config.revision++;
+        if (slot == active) EpicFightCompat.afterEquip(ctx.npc);
         return Result.success();
     }
 
@@ -112,6 +119,7 @@ public final class Armory {
         returnTimer.reset();
         int preferred = ctx.config.integer("weapon.primarySlot");
         if (preferred == active || get(ctx.npc, preferred).isEmpty()) return;
+        if (!EpicFightCompat.beforeEquip(ctx, slots[preferred])) return;
         slots[active] = get(ctx.npc, active);
         ItemStack next = slots[preferred]; slots[preferred] = ItemStack.EMPTY; active = preferred;
         ctx.npc.inventory.setRightHand(NpcAPI.Instance().getIItemStack(next));

@@ -29,8 +29,8 @@ import org.objectweb.asm.tree.*;
 public final class ContractChecks {
     private static int checks;
     public static void main(String[] args) throws Exception {
-        json(); schema(); graphs(); scheduling(); combatDecisions(); targetSearch(); ballistics(); throwingPolicy(); reloadTiming(); ammunitionPolicy(); recoil(); firing(); combatOptions(); bowDraw(); presets(); editing(); api();
-        EditorChecks.run();
+        json(); schema(); graphs(); scheduling(); combatDecisions(); targetSearch(); ballistics(); throwingPolicy(); reloadTiming(); ammunitionPolicy(); recoil(); firing(); combatOptions(); animationCompat(); bowDraw(); presets(); editing(); api();
+        epicFight(); EditorChecks.run();
         System.out.println("CNPCGUN_CONTRACT_CHECKS=" + checks + " PASSED");
     }
     private static void check(boolean condition, String message) { checks++; if (!condition) throw new AssertionError(message); }
@@ -253,6 +253,92 @@ public final class ContractChecks {
                 }), "animation option covers action packets and initial/periodic state: " + method);
             }
         }
+    }
+    private static void animationCompat() throws Exception {
+        // Exercise ownership with an empty weak NPC reference; no world, renderer or optional mod is initialized.
+        var type = Class.forName("bincnpc.gun.client.animation.NpcAnimations$WeaponAnimation");
+        var constructor = type.getDeclaredConstructor(noppes.npcs.entity.EntityNPCInterface.class); constructor.setAccessible(true);
+        Object animation = constructor.newInstance((Object)null);
+        var state = type.getDeclaredMethod("state", String.class, boolean.class, boolean.class); state.setAccessible(true);
+        var age = type.getDeclaredField("summaryAge"); age.setAccessible(true);
+        var field = bincnpc.gun.client.animation.NpcAnimations.class.getDeclaredField("ANIMATIONS"); field.setAccessible(true);
+        @SuppressWarnings("unchecked") var animations = (Map<Object, Object>)field.get(null);
+        check(!bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "disabled or unsynchronized animation leaves Serious in control");
+        animations.put(null, animation);
+        check(!bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "an uninitialized animation cannot suppress Serious");
+        state.invoke(animation, "GUN", false, false);
+        check(bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "generic gun fallback owns the pose even without a native clip");
+        state.invoke(animation, "GUN", false, true);
+        check(bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "idle suppression cannot be overwritten by Serious holding the gun up");
+        age.setInt(animation, 44);
+        check(bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "fresh state retains ownership through tick 44");
+        age.setInt(animation, 45);
+        check(!bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "stale state returns control to Serious");
+        state.invoke(animation, "SLASHBLADE", false, false);
+        check(!bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "non-gun domains do not suppress Serious gun poses");
+        state.invoke(animation, "GUN", true, false);
+        bincnpc.gun.client.animation.NpcAnimations.clearPreview(null);
+        check(!bincnpc.gun.client.animation.NpcAnimations.gunPose(null), "clearing the animation immediately returns ownership");
+
+        var poseCalls = calls(bytecode("bincnpc.gun.mixin.compat.SeriousGunPoseMixin", "cnpcgun$weaponPose"));
+        check(poseCalls.contains("bincnpc/gun/client/animation/NpcAnimations.gunPose")
+            && Collections.frequency(poseCalls, "dev/kosmx/playerAnim/impl/animation/IBendHelper.bend") == 3,
+            "yielding Serious gun pose retains arm and torso bend cleanup");
+        check(calls(bytecode("bincnpc.gun.mixin.compat.TaczPoseMixin", "cnpcgun$nativeNpcClip"))
+            .contains("bincnpc/gun/client/animation/NpcAnimations.seriousGunPose"), "disabled CNPC-Gun still prevents TaCZ and Serious from applying the same pose twice");
+        for (String method : List.of("cnpcgun$restoreBefore", "cnpcgun$pose", "cnpcgun$restoreAfter"))
+            check(calls(bytecode("bincnpc.gun.mixin.NpcAnimationMixin", method)).contains("bincnpc/gun/mixin/NpcAnimationMixin.cnpcgun$visibleModel"),
+                "pose application and restoration agree on the visible stand-in model: " + method);
+        check(calls(bytecode("bincnpc.gun.mixin.NpcAnimationMixin", "cnpcgun$pose")).stream().noneMatch(call -> call.endsWith("PoseStack.pushPose"))
+            && calls(bytecode("bincnpc.gun.mixin.NpcAnimationMixin", "cnpcgun$beforePop")).stream().noneMatch(call -> call.endsWith("PoseStack.popPose")),
+            "native root animation uses the renderer's existing pose-stack scope");
+        try (var stream = ContractChecks.class.getResourceAsStream("/mixins.cnpcgun.json")) {
+            JsonObject config = JsonParser.parseReader(new java.io.InputStreamReader(stream, java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+            JsonPrimitive mixin = new JsonPrimitive("compat.SeriousGunPoseMixin");
+            check(config.getAsJsonArray("client").contains(mixin) && !config.getAsJsonArray("mixins").contains(mixin), "optional animation compatibility is client-only");
+            JsonPrimitive handScale = new JsonPrimitive("compat.NpcHandScaleMixin");
+            check(config.getAsJsonArray("client").contains(handScale) && !config.getAsJsonArray("mixins").contains(handScale), "hand-scale cleanup is client-only without optional weapon types");
+        }
+        handScale();
+    }
+    private static void handScale() throws Exception {
+        var type = bincnpc.gun.mixin.compat.NpcHandScaleMixin.class;
+        var field = type.getDeclaredField("cnpcgun$handScale"); field.setAccessible(true);
+        ThreadLocal<Boolean> pushed = ThreadLocal.withInitial(() -> false);
+        field.set(null, pushed);
+        Runnable[] render = new Runnable[1];
+        var layer = new bincnpc.gun.mixin.compat.NpcHandScaleMixin() {
+            @Override protected void renderArmWithItem(net.minecraft.world.entity.LivingEntity entity,
+                    net.minecraft.world.item.ItemStack stack, net.minecraft.world.item.ItemDisplayContext context,
+                    net.minecraft.world.entity.HumanoidArm arm, com.mojang.blaze3d.vertex.PoseStack pose,
+                    net.minecraft.client.renderer.MultiBufferSource buffers, int light) { render[0].run(); }
+        };
+        var method = type.getDeclaredMethod("cnpcgun$renderHand", net.minecraft.client.renderer.entity.layers.ItemInHandLayer.class,
+            net.minecraft.world.entity.LivingEntity.class, net.minecraft.world.item.ItemStack.class,
+            net.minecraft.world.item.ItemDisplayContext.class, net.minecraft.world.entity.HumanoidArm.class,
+            com.mojang.blaze3d.vertex.PoseStack.class, net.minecraft.client.renderer.MultiBufferSource.class, int.class);
+        method.setAccessible(true);
+        var pose = new com.mojang.blaze3d.vertex.PoseStack();
+        pose.pushPose();
+        var outer = pose.last();
+        render[0] = () -> {};
+        method.invoke(layer, null, null, null, null, null, pose, null, 0);
+        check(pose.last() == outer, "hands without CNPCPlus scale keep the caller's pose");
+        render[0] = () -> { pose.pushPose(); pushed.set(true); pose.popPose(); pushed.set(false); };
+        method.invoke(layer, null, null, null, null, null, pose, null, 0);
+        check(pose.last() == outer && !pushed.get(), "normally paired hand rendering is not popped twice");
+        render[0] = () -> { pose.pushPose(); pushed.set(true); };
+        method.invoke(layer, null, null, null, null, null, pose, null, 0);
+        check(pose.last() == outer && !pushed.get(), "early hand cancellation releases only the outstanding scale");
+        var failure = new IllegalStateException("render failure");
+        render[0] = () -> { pose.pushPose(); pushed.set(true); throw failure; };
+        try {
+            method.invoke(layer, null, null, null, null, null, pose, null, 0);
+            throw new AssertionError("Expected render failure");
+        } catch (java.lang.reflect.InvocationTargetException e) {
+            check(e.getCause() == failure && pose.last() == outer && !pushed.get(), "render failures retain their cause and release the scale");
+        }
+        field.set(null, null);
     }
     private static void graphs() {
         Map<String, ActionRegistry.Definition> actions = Map.of("slashblade:tests/basic", definition("slashblade:tests/basic", "NORMAL_ATTACK"));
@@ -545,6 +631,36 @@ public final class ContractChecks {
             ClassNode type = new ClassNode(); new ClassReader(stream).accept(type, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
             return type.methods.stream().filter(method -> method.name.equals(name)).findFirst().orElseThrow();
         }
+    }
+    private static void epicFight() throws Exception {
+        String bridge = "bincnpc/gun/compat/epicfight/EpicFightCompat";
+        for (String method : List.of("switchTo", "exchange", "equipCreative", "restorePrimary")) {
+            var calls = calls(bytecode("bincnpc.gun.gun.switching.Armory", method));
+            int claim = calls.indexOf(bridge + ".beforeEquip");
+            int write = calls.indexOf("noppes/npcs/entity/data/DataInventory.setRightHand");
+            check(claim >= 0 && write > claim, "control acquired and old action stopped before real-hand mutation: " + method);
+        }
+        var refresh = calls(bytecode("bincnpc.gun.common.combat.CombatService", "refresh"));
+        check(refresh.contains(bridge + ".reconcile"), "external hand edits and unchanged weapons reconcile ownership");
+        var tick = calls(bytecode("bincnpc.gun.common.combat.CombatService", "tick"));
+        check(tick.lastIndexOf(bridge + ".reconcile") > tick.indexOf("bincnpc/gun/throwing/ThrowController.tick"), "throw end releases control before attack/movement phase");
+        check(tick.contains("bincnpc/gun/common/combat/CombatService.switchBest") && tick.contains("bincnpc/gun/gun/ammo/AmmoSupply.pickup"), "delegated combat retains weapon management and supply");
+        for (String[] entry : new String[][] {
+            {"common.combat.CombatMovement", "melee"}, {"common.combat.CombatMovement", "chase"},
+            {"common.combat.CombatMovement", "owns"}, {"common.combat.CombatMovement", "enhanced"},
+            {"gun.controller.GunController", "fire"}, {"gun.controller.GunController", "reload"},
+            {"slashblade.controller.BladeController", "execute"}, {"slashblade.controller.BladeController", "startCombo"},
+            {"slashblade.controller.BladeController", "state"}, {"gun.controller.GunController", "stop"},
+            {"throwing.ThrowController", "afterAi"}, {"common.script.ScriptApi$GunProxy", "setAiming"}
+        }) {
+            boolean gated = false;
+            for (var insn : bytecode("bincnpc.gun." + entry[0], entry[1]).instructions)
+                if (insn instanceof FieldInsnNode field && field.name.equals("combatDelegated") && field.getOpcode() == org.objectweb.asm.Opcodes.GETFIELD) gated = true;
+            check(gated, "delegated control blocks action entry: " + String.join(".", entry));
+        }
+        check(calls(bytecode("bincnpc.gun.common.network.GunNetwork", "statePose")).contains(bridge + ".suppressAnimation"), "tracking and periodic summaries respect EF ownership");
+        for (String method : List.of("receive", "apply", "root", "gunPose"))
+            check(calls(bytecode("bincnpc.gun.client.animation.NpcAnimations", method)).contains(bridge + ".suppressAnimation"), "client snapshot gates presentation: " + method);
     }
     private static List<String> calls(MethodNode method) {
         List<String> result = new ArrayList<>();

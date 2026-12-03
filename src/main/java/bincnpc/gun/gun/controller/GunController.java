@@ -17,7 +17,7 @@ public final class GunController {
         return state;
     }
     public void tick(CombatContext ctx) {
-        if (!CombatService.serverThread(ctx.npc) || !CombatService.validNpc(ctx.npc)) return;
+        if (!CombatService.serverThread(ctx.npc) || !CombatService.validNpc(ctx.npc) || ctx.runtime.combatDelegated) return;
         if (!(ctx.runtime.adapter instanceof GunAdapter adapter) || ctx.runtime.gunCaps == null || !ctx.config.bool("gun.enabled")) return;
         syncTiming(ctx, adapter);
         Views.AmmoState ammo = ammo(ctx);
@@ -93,6 +93,7 @@ public final class GunController {
     }
 
     public Result fire(CombatContext ctx) {
+        if (ctx.runtime.combatDelegated) return Result.fail("BUSY");
         if (!CombatService.serverThread(ctx.npc) || !CombatService.validNpc(ctx.npc) || ctx.runtime.editorPaused) return Result.fail("PERMISSION_DENIED");
         if (ctx.data.throwing.blocksAttack(ctx.now)) return Result.fail("BUSY");
         if (!(ctx.runtime.adapter instanceof GunAdapter adapter)) return Result.fail("NO_COMPATIBLE_WEAPON");
@@ -201,6 +202,7 @@ public final class GunController {
     }
 
     public Result reload(CombatContext ctx) {
+        if (ctx.runtime.combatDelegated) return Result.fail("BUSY");
         if (!CombatService.serverThread(ctx.npc) || !CombatService.validNpc(ctx.npc) || ctx.runtime.editorPaused) return Result.fail("PERMISSION_DENIED");
         if (!(ctx.runtime.adapter instanceof GunAdapter adapter)) return Result.fail("NO_COMPATIBLE_WEAPON");
         if (!ctx.config.bool("combat.enabled") || !ctx.config.bool("gun.enabled")) return Result.fail("PERMISSION_DENIED");
@@ -273,6 +275,7 @@ public final class GunController {
     }
 
     public Result stop(CombatContext ctx) {
+        if (ctx.runtime.combatDelegated) return Result.fail("BUSY");
         ctx.runtime.fireStopped = true;
         ctx.runtime.recoil.reset(); ctx.runtime.burstRemaining = 0;
         ctx.runtime.pendingShotTiming = null; ctx.runtime.nextFireAttempt = 0; ctx.runtime.lastShotInterval = 0;

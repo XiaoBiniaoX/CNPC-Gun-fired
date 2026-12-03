@@ -13,6 +13,7 @@ import bincnpc.gun.gun.ammo.AmmoSupply;
 import bincnpc.gun.gun.switching.Armory;
 import bincnpc.gun.common.network.EditorWeapons;
 import bincnpc.gun.slashblade.adapter.BladeAdapter;
+import bincnpc.gun.compat.epicfight.EpicFightCompat;
 import java.util.*;
 import com.google.gson.*;
 import net.minecraft.server.level.ServerLevel;
@@ -42,12 +43,12 @@ public final class CombatService {
     public static boolean isControlled(EntityNPCInterface npc) {
         if (!(npc instanceof NpcAccess) || npc.level().isClientSide) return false;
         RuntimeState runtime = data(npc).runtime;
-        return runtime.adapter != null && AdapterRegistry.loaded(runtime.adapter.id()) || runtime.movement.meleeFallback
-            || data(npc).throwing.blocksAttack(npc.level().getGameTime());
+        return !runtime.combatDelegated && (runtime.adapter != null && AdapterRegistry.loaded(runtime.adapter.id()) || runtime.movement.meleeFallback
+            || data(npc).throwing.blocksAttack(npc.level().getGameTime()));
     }
     public static boolean blocksNative(EntityNPCInterface npc) {
         if (npc == null || npc.level().isClientSide || !(npc instanceof NpcAccess)) return false;
-        if (isControlled(npc)) return true;
+        if (data(npc).runtime.combatDelegated || EpicFightCompat.owns(npc) || isControlled(npc)) return true;
         return AdapterRegistry.find(noppes.npcs.api.wrapper.ItemStackWrapper.MCItem(npc.inventory.getRightHand())) != null;
     }
 
@@ -55,7 +56,9 @@ public final class CombatService {
         if (!validNpc(npc) || !AdapterRegistry.ready() || npc.isPassenger()) return;
         NpcData state = data(npc);
         state.throwItems.onAlive();
-        if (state.runtime.editorUntil > npc.level().getGameTime()) return;
+        if (state.runtime.editorUntil > npc.level().getGameTime()) {
+            EpicFightCompat.reconcile(new CombatContext(npc)); return;
+        }
         if (state.runtime.editorPaused) endEditing(new CombatContext(npc));
         else if (state.runtime.restoreSupplies) restoreDefaults(new CombatContext(npc));
         if (!state.config.bool("combat.allowTargetChange") && state.runtime.targetId != null
@@ -77,7 +80,7 @@ public final class CombatService {
         CombatMovement.prepare(ctx);
         if (!ctx.config.bool("combat.enabled")) {
             ctx.data.throwing.cancel();
-            if (!ctx.runtime.combatState.equals("DISABLED")) {
+            if (!ctx.runtime.combatDelegated && !ctx.runtime.combatState.equals("DISABLED")) {
                 if (ctx.runtime.adapter != null) AdapterRegistry.run(ctx.runtime.adapter, () -> ctx.runtime.adapter.cancel(ctx));
                 ctx.data.blade.reset(); ctx.runtime.scheduler.clear(); ctx.npc.getNavigation().stop();
                 ctx.runtime.reloading = false; ctx.runtime.reloadTargetTicks = 0; ctx.runtime.reloadObserved = false;
@@ -85,7 +88,7 @@ public final class CombatService {
             setState(ctx, "DISABLED");
             EventBridge.flush(ctx); return;
         }
-        if (ctx.runtime.adapter != null) AdapterRegistry.run(ctx.runtime.adapter, () -> ctx.runtime.adapter.tick(ctx));
+        if (!ctx.runtime.combatDelegated && ctx.runtime.adapter != null) AdapterRegistry.run(ctx.runtime.adapter, () -> ctx.runtime.adapter.tick(ctx));
         if (ctx.runtime.adapter != null && !AdapterRegistry.loaded(ctx.runtime.adapter.id())) refresh(ctx);
         UUID target = ctx.validTarget() ? ctx.target.getUUID() : null;
         if (!Objects.equals(target, ctx.runtime.targetId)) {
@@ -127,6 +130,7 @@ public final class CombatService {
             if (before != ctx.data.armory.active) { invalidateDecision(ctx); EventBridge.flush(ctx); return; }
         }
         ctx.data.throwing.tick(ctx);
+        EpicFightCompat.reconcile(ctx);
         pollDecision(ctx);
         queueDecision(ctx);
         boolean decisionDue = ctx.now >= ctx.runtime.nextDecision;
@@ -137,6 +141,11 @@ public final class CombatService {
             if (before != ctx.data.armory.active) { invalidateDecision(ctx); EventBridge.flush(ctx); return; }
         }
         int beforeAction = ctx.data.armory.active;
+        if (ctx.runtime.combatDelegated) {
+            setState(ctx, ctx.validTarget() ? "WAITING" : "IDLE");
+            if (decisionDue) ctx.runtime.nextDecision = ctx.now + decisionInterval(ctx);
+            EventBridge.flush(ctx); return;
+        }
         if (ctx.runtime.adapter instanceof GunAdapter) ctx.data.gun.tick(ctx);
         else if (ctx.runtime.adapter instanceof BladeAdapter) ctx.data.blade.tick(ctx);
         else CombatMovement.melee(ctx);
@@ -159,6 +168,10 @@ public final class CombatService {
         WeaponAdapter current = AdapterRegistry.find(ctx.weapon);
         String id = current == null ? "" : AdapterRegistry.query(current, () -> current.weaponId(ctx.weapon), "");
         if (current == ctx.runtime.adapter && id.equals(ctx.runtime.weaponId) && ctx.weapon == ctx.runtime.lastStack) {
+            EpicFightCompat.reconcile(ctx);
+            if (current != null && !ctx.runtime.combatDelegated && !ctx.runtime.editorPaused && !ctx.runtime.adapterEquipped) {
+                AdapterRegistry.run(current, () -> current.onEquip(ctx)); ctx.runtime.adapterEquipped = true;
+            }
             if (ctx.now >= ctx.runtime.nextCapabilityCheck) {
                 String prior = SafeJson.GSON.toJson(capabilities(ctx));
                 updateCapabilities(ctx, current);
@@ -170,7 +183,8 @@ public final class CombatService {
         WeaponAdapter old = ctx.runtime.adapter;
         ctx.data.throwing.cancel();
         ctx.runtime.weaponEpoch++; invalidateDecision(ctx);
-        if (old != null) AdapterRegistry.cancel(old, ctx.withWeapon(ctx.runtime.lastStack));
+        if (old != null && ctx.runtime.adapterEquipped) AdapterRegistry.cancel(old, ctx.withWeapon(ctx.runtime.lastStack));
+        ctx.runtime.adapterEquipped = false;
         ctx.data.blade.reset();
         ctx.runtime.adapterState.clear();
         ctx.runtime.recoil.reset(); ctx.runtime.burstRemaining = 0; ctx.runtime.shotInterval = 0;
@@ -187,13 +201,31 @@ public final class CombatService {
         if (current != null || !melee(ctx.weapon)) ctx.runtime.movement.meleeFallback = false;
         ctx.runtime.reloading = false; ctx.runtime.reloadTargetTicks = 0; ctx.runtime.reloadObserved = false; ctx.runtime.ammoEmpty = false; ctx.runtime.noAmmoEvent = false;
         ctx.runtime.noAmmoRetry = 0; ctx.runtime.fireStopped = false; ctx.runtime.shotStreak = 0;
-        if (current != null) AdapterRegistry.run(current, () -> current.onEquip(ctx));
+        EpicFightCompat.reconcile(ctx);
+        if (current != null && !ctx.runtime.combatDelegated && !ctx.runtime.editorPaused) {
+            AdapterRegistry.run(current, () -> current.onEquip(ctx)); ctx.runtime.adapterEquipped = true;
+        }
         EventBridge.emit(ctx, "weapon.changed", "", Result.success());
         if (old != current) EventBridge.emit(ctx, "weapon.adapter_changed", "", Result.success());
     }
     private static void updateCapabilities(CombatContext ctx, WeaponAdapter current) {
         ctx.runtime.gunCaps = current instanceof GunAdapter gun ? AdapterRegistry.query(gun, () -> gun.capabilities(ctx.weapon), null) : null;
         ctx.runtime.bladeCaps = current instanceof BladeAdapter blade ? AdapterRegistry.query(blade, () -> blade.capabilities(ctx.weapon), null) : null;
+    }
+    /** Cancel the old weapon while it still owns the hand, before EF rebuilds its goals. */
+    public static void stopForHandoff(CombatContext ctx) {
+        ctx.data.throwing.cancel();
+        if (ctx.runtime.adapter != null && ctx.runtime.adapterEquipped)
+            AdapterRegistry.cancel(ctx.runtime.adapter, ctx.withWeapon(ctx.runtime.lastStack));
+        ctx.runtime.adapterEquipped = false;
+        ctx.data.blade.reset(); ctx.runtime.scheduler.clear();
+        ctx.runtime.adapterState.clear(); ctx.runtime.maid.reset(); ctx.runtime.recoil.reset(); ctx.runtime.prediction.clear();
+        ctx.runtime.burstRemaining = 0; ctx.runtime.pendingShotTiming = null; ctx.runtime.nextFireAttempt = 0;
+        ctx.runtime.reloading = false; ctx.runtime.reloadTargetTicks = 0; ctx.runtime.reloadObserved = false; ctx.runtime.aiming = false;
+        ctx.runtime.actionId = ""; ctx.runtime.comboId = ""; ctx.runtime.comboNode = ""; ctx.runtime.comboTarget = null;
+        ctx.runtime.gunAnimationUntil = 0;
+        CombatMovement.release(ctx);
+        ctx.npc.getNavigation().stop(); ctx.npc.getMoveControl().strafe(0, 0); ctx.npc.xxa = 0; ctx.npc.zza = 0;
     }
     public static boolean melee(ItemStack stack) { return stack != null && (stack.getItem() instanceof SwordItem || stack.getItem() instanceof AxeItem || stack.getItem() instanceof TridentItem); }
     public static Views.WeaponInfo weaponInfo(ItemStack stack, String forcedId) {
@@ -334,13 +366,15 @@ public final class CombatService {
             }
             // A depleted gun's normal switch cooldown must not delay the last usable weapon.
             ctx.runtime.nextSwitch = ctx.now;
-            ctx.npc.getNavigation().stop(); ctx.npc.getMoveControl().strafe(0, 0); ctx.npc.xxa = 0; ctx.npc.zza = 0;
+            if (!ctx.runtime.combatDelegated) {
+                ctx.npc.getNavigation().stop(); ctx.npc.getMoveControl().strafe(0, 0); ctx.npc.xxa = 0; ctx.npc.zza = 0;
+            }
             switched = ctx.data.armory.switchTo(ctx, best);
             if (!switched.ok) return switched;
-            movement.meleeFallback = !(AdapterRegistry.find(ctx.data.armory.get(ctx.npc, best)) instanceof BladeAdapter);
+            movement.meleeFallback = !ctx.runtime.combatDelegated && !(AdapterRegistry.find(ctx.data.armory.get(ctx.npc, best)) instanceof BladeAdapter);
             movement.pursueSlot = approaching ? best : -1;
         }
-        if (approaching) {
+        if (approaching && !ctx.runtime.combatDelegated) {
             if (ctx.now >= movement.nextMove) { CombatMovement.chase(ctx); movement.nextMove = ctx.now + 6; }
             setState(ctx, "APPROACHING");
         } else if (!ctx.data.throwing.blocksAttack(ctx.now) && ctx.runtime.combatState.equals("THROWING")) {
@@ -448,11 +482,17 @@ public final class CombatService {
                 && (!ctx.config.bool(key + "maxRangeEnabled") || ctx.distance <= ctx.config.number(key + "maxRange")));
     }
     public static void beginEditing(CombatContext ctx, long until) {
+        boolean wasDelegated = ctx.runtime.combatDelegated;
+        if (!EpicFightCompat.acquire(ctx)) {
+            if (!wasDelegated) stopForHandoff(ctx);
+            ctx.runtime.editorPaused = true; ctx.runtime.editorUntil = until; return;
+        }
         invalidateDecision(ctx);
         ctx.data.throwing.cancel();
         CombatMovement.release(ctx);
         if (!ctx.runtime.editorPaused) {
-            if (ctx.runtime.adapter != null) AdapterRegistry.cancel(ctx.runtime.adapter, ctx);
+            if (ctx.runtime.adapter != null && ctx.runtime.adapterEquipped) AdapterRegistry.cancel(ctx.runtime.adapter, ctx);
+            ctx.runtime.adapterEquipped = false;
             ctx.data.blade.reset(); ctx.runtime.scheduler.clear(); ctx.npc.getNavigation().stop();
             ctx.runtime.reloading = false; ctx.runtime.reloadTargetTicks = 0; ctx.runtime.reloadObserved = false; ctx.runtime.aiming = false; ctx.runtime.editorPaused = true;
         }
@@ -466,8 +506,10 @@ public final class CombatService {
     }
     private static void restoreDefaults(CombatContext ctx) {
         ctx.data.throwing.cancel();
-        if (ctx.runtime.adapter != null) AdapterRegistry.cancel(ctx.runtime.adapter, ctx);
+        if (ctx.runtime.adapter != null && ctx.runtime.adapterEquipped) AdapterRegistry.cancel(ctx.runtime.adapter, ctx);
+        ctx.runtime.adapterEquipped = false;
         ctx.data.blade.reset(); ctx.runtime.scheduler.clear(); ctx.runtime.nextSwitch = 0;
+        ctx.runtime.command = "AUTO";
         ctx.data.armory.restorePrimary(ctx);
         CombatContext current = new CombatContext(ctx.npc); refresh(current); AmmoSupply.defaults(current);
         ctx.runtime.fireStopped = false; ctx.runtime.command = "AUTO"; ctx.runtime.noAmmoCommand = ""; ctx.runtime.noAmmoRetry = 0;
@@ -496,6 +538,7 @@ public final class CombatService {
             JsonObject phase = ctx.data.blade.state(ctx);
             if (phase.has("canInterrupt") && !phase.get("canInterrupt").getAsBoolean()) return Result.fail("BUSY");
         }
+        if (!command.equals("AUTO") && !EpicFightCompat.acquire(ctx)) return Result.fail("BUSY");
         ctx.runtime.noAmmoCommand = "";
         if (!command.equals("AUTO")) {
             ctx.data.throwing.cancel();
@@ -504,11 +547,13 @@ public final class CombatService {
             ctx.runtime.scheduler.clear();
         }
         ctx.runtime.command = command; ctx.runtime.fireStopped = !command.equals("AUTO");
+        EpicFightCompat.reconcile(ctx);
         if (command.equals("RETREAT")) return retreat(ctx);
         if (command.equals("HOLD")) { ctx.npc.getNavigation().stop(); setState(ctx, "WAITING"); }
         return Result.success();
     }
     public static Result retreat(CombatContext ctx) {
+        if (ctx.runtime.combatDelegated) return Result.fail("BUSY");
         if (!ctx.validTarget()) return Result.fail("INVALID_TARGET");
         if (ctx.runtime.scheduler.busy(ctx.now) && !ctx.runtime.scheduler.interruptible) return Result.fail("BUSY");
         var direction = ctx.npc.position().subtract(ctx.target.position()).normalize();

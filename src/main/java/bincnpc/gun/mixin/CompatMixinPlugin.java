@@ -19,6 +19,12 @@ public final class CompatMixinPlugin implements IMixinConfigPlugin {
         }
         if (!mixin.contains(".compat.")) return true;
         try {
+            if (mixin.endsWith("NpcHandScaleMixin")) {
+                ClassNode scale = MixinService.getService().getBytecodeProvider()
+                    .getClassNode("top.cnpcplus.mixin.MixinItemInHandLayerScale", true);
+                return scale.fields.stream().anyMatch(field -> field.name.equals("cnpcplus$didPush")
+                    && field.desc.equals("Ljava/lang/ThreadLocal;"));
+            }
             ClassNode node = MixinService.getService().getBytecodeProvider().getClassNode(target, true);
             if (mixin.endsWith("TaczBurstMixin")) return node.methods.stream().anyMatch(method -> method.name.equals("modifyProperty")
                 && method.desc.equals("(Ljava/lang/String;Ljava/lang/Class;Ljava/lang/Object;)Ljava/lang/Object;"));

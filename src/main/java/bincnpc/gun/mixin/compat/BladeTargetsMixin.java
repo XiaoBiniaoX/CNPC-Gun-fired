@@ -26,7 +26,7 @@ public abstract class BladeTargetsMixin {
     }
     private static boolean active(EntityNPCInterface npc) {
         var data = CombatService.data(npc);
-        return CombatService.validNpc(npc) && data.config.bool("combat.enabled") && data.config.bool("slashblade.enabled") && !data.runtime.editorPaused;
+        return !data.runtime.combatDelegated && CombatService.validNpc(npc) && data.config.bool("combat.enabled") && data.config.bool("slashblade.enabled") && !data.runtime.editorPaused;
     }
     private static List<Entity> targets(EntityNPCInterface npc, AABB area, List<Entity> nativeTargets) {
         if (!active(npc)) return new ArrayList<>();

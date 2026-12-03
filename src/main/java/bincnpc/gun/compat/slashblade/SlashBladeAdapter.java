@@ -46,7 +46,8 @@ public final class SlashBladeAdapter implements BladeAdapter {
     public SlashBladeAdapter() { MinecraftForge.EVENT_BUS.addListener(EventPriority.LOWEST, guardListener); MinecraftForge.EVENT_BUS.addListener(slashListener); }
     @Override public void close() { MinecraftForge.EVENT_BUS.unregister(guardListener); MinecraftForge.EVENT_BUS.unregister(slashListener); }
     @Override public String id() { return "slashblade"; }
-    @Override public boolean matches(ItemStack stack) { return stack != null && stack.getItem() instanceof ItemSlashBlade && stack.getCapability(ItemSlashBlade.BLADESTATE).isPresent(); }
+    public static boolean isBlade(ItemStack stack) { return stack != null && !stack.isEmpty() && stack.getItem() instanceof ItemSlashBlade; }
+    @Override public boolean matches(ItemStack stack) { return isBlade(stack) && stack.getCapability(ItemSlashBlade.BLADESTATE).isPresent(); }
     private ISlashBladeState blade(ItemStack stack) { return stack.getCapability(ItemSlashBlade.BLADESTATE).orElseThrow(() -> new IllegalStateException("blade state absent")); }
     @Override public Views.BladeCaps capabilities(ItemStack stack) {
         Views.BladeCaps caps = new Views.BladeCaps(); caps.canAttack = true;
@@ -384,7 +385,7 @@ public final class SlashBladeAdapter implements BladeAdapter {
     private void guard(LivingAttackEvent event) {
         if (!(event.getEntity() instanceof EntityNPCInterface npc) || !CombatService.serverThread(npc) || !CombatService.validNpc(npc)) return;
         CombatContext ctx = new CombatContext(npc);
-        if (ctx.runtime.adapter != this || !AdapterRegistry.loaded(id())) return;
+        if (ctx.runtime.combatDelegated || ctx.runtime.adapter != this || !AdapterRegistry.loaded(id())) return;
         AdapterRegistry.run(this, () -> guardNpc(event, ctx));
     }
     private void guardNpc(LivingAttackEvent event, CombatContext ctx) {

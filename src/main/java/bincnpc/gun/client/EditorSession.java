@@ -19,6 +19,8 @@ public final class EditorSession {
     private Consumer<GunNetwork.Response> callback;
     private GunNetwork.Operation waitingOperation;
     public GunNetwork.Operation completedOperation;
+    private JsonObject capabilitySnapshot;
+    private final Map<String, Boolean> capabilityCache = new HashMap<>();
     public EditorSession(UUID npcId) { this.npcId = npcId; }
     public boolean ready() { return snapshot != null && snapshot.has("values") && snapshot.get("values").isJsonObject(); }
     public boolean send(GunNetwork.Operation operation, JsonObject input) { return send(operation, input, null); }
@@ -89,6 +91,10 @@ public final class EditorSession {
     }
     public boolean has(String capability) {
         if (!ready() || capability == null) return false;
+        if (capabilitySnapshot != snapshot) { capabilitySnapshot = snapshot; capabilityCache.clear(); }
+        return capabilityCache.computeIfAbsent(capability, this::hasCapability);
+    }
+    private boolean hasCapability(String capability) {
         for (JsonElement item : array("editableWeapons")) {
             if (!item.isJsonObject()) continue;
             JsonObject weapon = item.getAsJsonObject();
